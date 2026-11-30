@@ -2,8 +2,8 @@
 #
 # Build Enginornium for one Raspberry Pi model.
 #
-#   scripts/build.sh 4          # Pi 4  -> out/kernel8-rpi4.img
-#   scripts/build.sh 3          # Pi 3  -> out/kernel8.img
+#   scripts/build.sh 3          # Pi 3B+ (primary) -> out/kernel8.img
+#   scripts/build.sh 4          # Pi 4             -> out/kernel8-rpi4.img
 #   scripts/build.sh all        # both
 #   scripts/build.sh sdcard     # both + firmware files -> out/sdcard/
 #
@@ -35,7 +35,12 @@ build_model() {
 	local model="$1"
 	echo "=== Building for Raspberry Pi $model ==="
 
-	(cd "$CIRCLE" && ./configure -r "$model" -p "$PREFIX" --multicore -f >/dev/null)
+	local defines=()
+	if [[ "$model" -le 3 ]]; then
+		defines+=(-d USE_USB_FIQ)	# DWHCI: FIQ improves USB MIDI reliability
+	fi
+
+	(cd "$CIRCLE" && ./configure -r "$model" -p "$PREFIX" --multicore "${defines[@]}" -f >/dev/null)
 
 	(cd "$CIRCLE" && ./makeall clean >/dev/null && ./makeall -j"$JOBS")
 	for addon in fatfs SDCard; do
@@ -55,9 +60,11 @@ build_model() {
 	cp "$ROOT"/firmware/kernel8*.img "$OUT/"
 }
 
-case "${1:-4}" in
+MODEL="${1:-3}"
+
+case "$MODEL" in
 	3|4)
-		build_model "$1"
+		build_model "$MODEL"
 		;;
 	all)
 		build_model 3

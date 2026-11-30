@@ -2,7 +2,8 @@
 
 Enginornium is a bare-metal alternative firmware for the **shieldXL** ([okyeron/shieldXL](https://github.com/okyeron/shieldXL), sold as a kit by [Denki Oto](https://denki-oto.com/products/shieldxl-diy-norns-synthesizer-kit)), built on [Circle](https://github.com/rsta2/circle) (C++, AArch64). It aims for instant boot, deterministic MIDI timing and a self-contained DAWless hub: MIDI router, multi-track recorder/sequencer and a simple built-in synth.
 
-- **Phase 1 targets:** Raspberry Pi 4 (`kernel8-rpi4.img`) and Raspberry Pi 3 (`kernel8.img`). One SD card works for both.
+- **Primary target:** Raspberry Pi 3B+ (`kernel8.img`), the Pi on our shieldXL.
+- **Secondary:** Raspberry Pi 4 (`kernel8-rpi4.img`). One SD card works for both.
 - **Later:** Raspberry Pi 5. This is an open question, because slave-clocked I2S input on the Pi 5 is unconfirmed.
 
 > **Status: early bring-up.** The firmware is currently the *audio spike*. It initialises the CS4270 codec and loops line-in to line-out through the Pi. Nothing has been tested on hardware yet.
@@ -24,8 +25,9 @@ The drivers live in their own repos so other Circle projects can use them withou
 git clone --recursive https://github.com/openaudiotools/enginornium.git
 cd enginornium
 scripts/get-toolchain.sh        # Arm GNU aarch64-none-elf 13.3 into ./toolchain (Linux x86_64)
-scripts/build.sh 4              # Pi 4 -> out/kernel8-rpi4.img
-scripts/build.sh all            # Pi 3 and Pi 4
+scripts/build.sh 3              # Pi 3B+ -> out/kernel8.img
+scripts/build.sh 4              # Pi 4   -> out/kernel8-rpi4.img
+scripts/build.sh all            # both
 scripts/build.sh sdcard         # both, plus Raspberry Pi firmware files -> out/sdcard/
 ```
 

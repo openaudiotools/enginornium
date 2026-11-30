@@ -1,10 +1,10 @@
 # Enginornium
 
-A bare-metal Circle (C++, AArch64) firmware for the shieldXL (Denki Oto kit, okyeron/shieldXL) on Raspberry Pi 4 and Pi 3. The design record is the workjournal entry `wj:openaudiotools.enginornium#1`; `docs/architecture.md` summarises it.
+A bare-metal Circle (C++, AArch64) firmware for the shieldXL (Denki Oto kit, okyeron/shieldXL) on a Raspberry Pi 3B+ (primary) and Pi 4 (secondary). The design record is the workjournal entry `wj:openaudiotools.enginornium#1`; `docs/architecture.md` summarises it.
 
 ## Build
 
-- `scripts/get-toolchain.sh` once, then `scripts/build.sh 4` (or `3`, `all`, `sdcard`). Images land in `out/`.
+- `scripts/get-toolchain.sh` once, then `scripts/build.sh 3` for the 3B+ (or `4`, `all`, `sdcard`). Images land in `out/`.
 - Switching Pi models reconfigures Circle and rebuilds it from scratch (`extern/circle/Config.mk` is per tree).
 
 ## Rules
