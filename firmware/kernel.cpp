@@ -132,13 +132,27 @@ TShutdownMode CKernel::Run (void)
 		 AUDIO_SAMPLE_RATE, AUDIO_CHUNK_SIZE);
 
 #ifdef USE_OLED
-	for (unsigned y = 0; y < CSSD1322Display::Height; y++)
+	// Test frame: gray ramp dark (left) to bright (right), white 1-pixel
+	// border, solid 8x8 square in the top-left corner to check orientation
+	static u8 Frame[CSSD1322Display::FrameBytes];
+	const unsigned W = CSSD1322Display::Width;
+	const unsigned H = CSSD1322Display::Height;
+	for (unsigned y = 0; y < H; y++)
 	{
-		for (unsigned x = 0; x < CSSD1322Display::Width; x++)
+		for (unsigned x = 0; x < W; x++)
 		{
-			m_Display.SetPixel (x, y, (x / 8) & 0x0F);	// gray ramp
+			u8 ucGray = (x / 8) & 0x0F;
+			if (   x == 0 || x == W - 1 || y == 0 || y == H - 1
+			    || (x < 10 && y < 10 && x >= 2 && y >= 2))
+			{
+				ucGray = CSSD1322Display::White;
+			}
+
+			Frame[y * W + x] = ucGray;
 		}
 	}
+
+	m_Display.WriteFrame (Frame);
 #endif
 
 	static u32 Buffer[AUDIO_CHUNK_SIZE];

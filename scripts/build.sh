@@ -73,11 +73,18 @@ case "$MODEL" in
 	sdcard)
 		build_model 3
 		build_model 4
-		make -C "$CIRCLE/boot" firmware armstub64
+		make -C "$CIRCLE/boot" armstub64
+
+		# Raspberry Pi firmware, at the revision Circle's boot/Makefile pins
+		# (fetched with curl, since that Makefile needs wget)
+		local_rev=$(sed -n 's/^FIRMWARE ?= *//p' "$CIRCLE/boot/Makefile")
+		base="https://github.com/raspberrypi/firmware/raw/$local_rev/boot"
 		mkdir -p "$OUT/sdcard"
-		cp "$CIRCLE"/boot/{bootcode.bin,start.elf,fixup.dat,start4.elf,fixup4.dat} \
-		   "$CIRCLE"/boot/{bcm2711-rpi-4-b.dtb,armstub8-rpi4.bin,LICENCE.broadcom} \
-		   "$OUT/sdcard/"
+		for file in bootcode.bin start.elf fixup.dat start4.elf fixup4.dat \
+			    bcm2711-rpi-4-b.dtb LICENCE.broadcom; do
+			curl -fsSL -o "$OUT/sdcard/$file" "$base/$file"
+		done
+		cp "$CIRCLE/boot/armstub8-rpi4.bin" "$OUT/sdcard/"
 		cp "$CIRCLE/boot/config64.txt" "$OUT/sdcard/config.txt"
 		cp "$OUT"/kernel8*.img "$OUT/sdcard/"
 		echo "Copy the contents of out/sdcard/ to a FAT32 microSD card."
