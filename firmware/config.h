@@ -37,7 +37,7 @@
 #define OLED_RESET_PIN		6		// net O_RESET
 #define OLED_CHIP_SELECT	0
 #define OLED_SPI_CLOCK		10000000
-#define OLED_ROTATION		180		// stock image uses dtparam=rotate=180
+#define OLED_ROTATION		0		// norns shield orientation (matron remap 0x04)
 
 // --- Controls ---------------------------------------------------------------
 
