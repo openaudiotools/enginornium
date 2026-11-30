@@ -4,6 +4,8 @@ The source of record for design decisions is the project journal: `wj:openaudiot
 
 ## Target hardware
 
+**Board:** FreePoet "Norns shield XL Pro 2026", bought from Denki Oto ([BOOTH listing](https://booth.pm/en/items/7898581)). The listing confirms a Raspberry Pi 4B, a 7000 mAh replaceable battery with management, an independent power switch, USB-C ports that power a Grid/Arc, 6.5 mm stereo/mono input and output, a 3.5 mm headphone jack and 3.5 mm TRS MIDI In/Out. It names **no codec, display or pinout**, and no schematic is published, so everything below is assumed from the norns shield until checked on the board.
+
 - **Codec:** CS4270 stereo I2S codec. It is clocked at 48 kHz by an onboard 12.288 MHz crystal and configured over I2C.
 - **Display:** 2.7" 128x64 SSD1322 OLED (`NHD-2.7-12864WDW3-M`), 16 gray levels, on SPI0.
 - **Controls:** 3 encoders, 3 keys.
@@ -27,7 +29,10 @@ The constraints that follow from this split:
 
 ## Bring-up plan
 
-1. [ ] **Board ID and pin map.** Work out whether the board is the okyeron ShieldXL or the FreePoets Shield XL Pro, and fill in `firmware/config.h` from its schematic.
+1. **Board**
+   - [x] **Board ID:** FreePoet Shield XL Pro (Pi 4B).
+   - [ ] **Pin map and codec.** No schematic is published. Ask FreePoet or Denki Oto for one, or read the pin map from the stock image's device-tree overlay and config, then fill in `firmware/config.h`. Confirm the codec chip (CS4270 assumed) by reading its marking.
+   - [ ] **Battery management.** Find out whether it needs software (I2C fuel gauge, shutdown signal on a GPIO) or is standalone.
 2. [ ] **Audio spike (Pi 4).** Run CS4270 init, an I2S slave in TXRX mode and a line-in → line-out loopback, then a Float32 test tone. Measure latency at several chunk sizes. *This is the current firmware.*
 3. [ ] **UI spike.** Run the SSD1322 driver, encoders and keys, and show the log on screen.
 4. [ ] **MIDI I/O.** Bring up `uart0` TRS MIDI and USB MIDI host on core 0, with the multi-core queues. Then repeat steps 2–4 on a Pi 3.
@@ -38,6 +43,7 @@ The constraints that follow from this split:
 ## Open questions
 
 - Does Circle's I2S slave framing match the CS4270's master output (BCLK ratio, 24-bit alignment)?
-- What are the CS4270's I2C address straps and its reset GPIO?
+- Is the codec really a CS4270? What are its I2C address straps and its reset GPIO?
+- Does the XL Pro's battery management expose anything to the Pi (I2C gauge, low-battery or shutdown GPIO)?
 - How many USB MIDI packets does a Pi 3 (DWHCI) drop under load?
 - Does a Pi 5 support slave-mode I2S input, and does it fit and draw acceptable power on the shield?

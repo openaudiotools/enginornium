@@ -3,9 +3,14 @@
 //
 // Board configuration for the Norns Shield XL.
 //
-// TODO(bring-up step 1): every GPIO below is a placeholder until the exact
-// board (okyeron ShieldXL or FreePoets Shield XL Pro) is identified and the
-// pin map is taken from its schematic. Do not copy the stock norns (CM3) pinout.
+// Board: FreePoet "Norns shield XL Pro 2026" (sold via Denki Oto; BOOTH
+// listing https://booth.pm/en/items/7898581). Pi 4B, 7000 mAh battery,
+// power switch, USB-C, 6.5 mm audio in/out, 3.5 mm headphone, TRS MIDI.
+//
+// TODO(bring-up step 1): every GPIO below is a placeholder. FreePoet
+// publishes no schematic, so the pin map must come from the seller or be
+// traced on the board (start by probing the stock norns image's config).
+// The codec is also unconfirmed: the CS4270 is assumed from the norns shield.
 //
 #ifndef _enginornium_config_h
 #define _enginornium_config_h
