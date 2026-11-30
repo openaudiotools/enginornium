@@ -58,6 +58,11 @@ public:
 	TShutdownMode Run (void);
 
 private:
+#ifdef USE_OLED
+	void ShowMode (unsigned nBlocks);
+#endif
+
+private:
 	// do not change this order
 	CActLED			m_ActLED;
 	CKernelOptions		m_Options;

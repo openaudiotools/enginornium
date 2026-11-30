@@ -22,6 +22,8 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 //
 #include "kernel.h"
+#include <circle/synchronize.h>
+#include <circle/util.h>
 
 #ifndef CS4270_RESET_PIN
 	#define CS4270_RESET_PIN	CCS4270::NoResetPin
@@ -131,42 +133,72 @@ TShutdownMode CKernel::Run (void)
 	LOGNOTE ("Looping line-in to line-out at %u Hz, chunk %u",
 		 AUDIO_SAMPLE_RATE, AUDIO_CHUNK_SIZE);
 
-#ifdef USE_OLED
-	// Test frame: gray ramp dark (left) to bright (right), white 1-pixel
-	// border, solid 8x8 square in the top-left corner to check orientation
-	static u8 Frame[CSSD1322Display::FrameBytes];
-	const unsigned W = CSSD1322Display::Width;
-	const unsigned H = CSSD1322Display::Height;
-	for (unsigned y = 0; y < H; y++)
-	{
-		for (unsigned x = 0; x < W; x++)
-		{
-			u8 ucGray = (x / 8) & 0x0F;
-			if (   x == 0 || x == W - 1 || y == 0 || y == H - 1
-			    || (x < 10 && y < 10 && x >= 2 && y >= 2))
-			{
-				ucGray = CSSD1322Display::White;
-			}
-
-			Frame[y * W + x] = ucGray;
-		}
-	}
-
-	m_Display.WriteFrame (Frame);
-#endif
+	// Noise diagnostics: cycle through audio paths that each leave out a
+	// different part of the chain. The OLED shows the mode as 1..4 blocks.
+	//   1 PASS    line-in -> Pi -> line-out (normal loopback)
+	//   2 CODEC   codec-internal digital loopback, Pi not in the audio path
+	//   3 SILENCE Pi sends digital zeros to the DAC
+	//   4 MUTE    DAC muted in the codec, only the analog output stage left
+	static const char *ModeNames[] = {"PASS", "CODEC", "SILENCE", "MUTE"};
+	const unsigned nModes = 4;
+	const unsigned nModeTicks = 10 * HZ;
 
 	static u32 Buffer[AUDIO_CHUNK_SIZE];
+	unsigned nMode = nModes - 1;		// first iteration switches to mode 0
+	unsigned nModeStart = m_Timer.GetTicks () - nModeTicks;
 
-	for (unsigned nCount = 0; m_pSound->IsActive (); nCount++)
+	while (m_pSound->IsActive ())
 	{
-		int nBytes = m_pSound->Read (Buffer, sizeof Buffer);
-		if (nBytes > 0)
+		if (m_Timer.GetTicks () - nModeStart >= nModeTicks)
 		{
-			m_pSound->Write (Buffer, nBytes);
+			nMode = (nMode + 1) % nModes;
+			nModeStart = m_Timer.GetTicks ();
+
+			m_Codec.SetDigitalLoopback (nMode == 1);
+			m_Codec.SetMute (nMode == 3);
+
+			LOGNOTE ("Mode %u: %s", nMode + 1, ModeNames[nMode]);
+#ifdef USE_OLED
+			ShowMode (nMode + 1);
+#endif
 		}
 
-		m_Screen.Rotor (0, nCount);
+		int nBytes = m_pSound->Read (Buffer, sizeof Buffer);
+		if (nBytes <= 0)
+		{
+			WaitForInterrupt ();	// sleep until the next DMA interrupt
+			continue;
+		}
+
+		if (nMode != 0)
+		{
+			memset (Buffer, 0, nBytes);
+		}
+
+		m_pSound->Write (Buffer, nBytes);
 	}
 
 	return ShutdownHalt;
 }
+
+#ifdef USE_OLED
+void CKernel::ShowMode (unsigned nBlocks)
+{
+	static u8 Frame[CSSD1322Display::FrameBytes];
+	const unsigned W = CSSD1322Display::Width;
+
+	memset (Frame, 0, sizeof Frame);
+	for (unsigned i = 0; i < nBlocks; i++)
+	{
+		for (unsigned y = 20; y < 44; y++)
+		{
+			for (unsigned x = 8 + i * 30; x < 8 + i * 30 + 24; x++)
+			{
+				Frame[y * W + x] = CSSD1322Display::White;
+			}
+		}
+	}
+
+	m_Display.WriteFrame (Frame);
+}
+#endif
