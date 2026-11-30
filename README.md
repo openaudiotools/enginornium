@@ -1,6 +1,6 @@
 # Enginornium
 
-Enginornium is a bare-metal alternative firmware for the **Norns Shield XL Pro** (FreePoet, Pi 4B), built on [Circle](https://github.com/rsta2/circle) (C++, AArch64). It aims for instant boot, deterministic MIDI timing and a self-contained DAWless hub: MIDI router, multi-track recorder/sequencer and a simple built-in synth.
+Enginornium is a bare-metal alternative firmware for the **shieldXL** ([okyeron/shieldXL](https://github.com/okyeron/shieldXL), sold as a kit by [Denki Oto](https://denki-oto.com/products/shieldxl-diy-norns-synthesizer-kit)), built on [Circle](https://github.com/rsta2/circle) (C++, AArch64). It aims for instant boot, deterministic MIDI timing and a self-contained DAWless hub: MIDI router, multi-track recorder/sequencer and a simple built-in synth.
 
 - **Phase 1 targets:** Raspberry Pi 4 (`kernel8-rpi4.img`) and Raspberry Pi 3 (`kernel8.img`). One SD card works for both.
 - **Later:** Raspberry Pi 5. This is an open question, because slave-clocked I2S input on the Pi 5 is unconfirmed.
