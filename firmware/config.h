@@ -1,36 +1,63 @@
 //
 // config.h
 //
-// Board configuration for the Norns Shield XL.
+// Board configuration for the shieldXL (okyeron/denki-oto remix of the
+// monome norns shield 210330), sold as a DIY kit by Denki Oto:
+// https://denki-oto.com/products/shieldxl-diy-norns-synthesizer-kit
 //
-// TODO(bring-up step 1): every GPIO below is a placeholder until the exact
-// board (okyeron ShieldXL or FreePoets Shield XL Pro) is identified and the
-// pin map is taken from its schematic. Do not copy the stock norns (CM3) pinout.
+// Source of truth: https://github.com/okyeron/shieldXL
+//   - GPIOs below are from the pad nets of the Pi header (X1) in
+//     kicad/ShieldXL-M-20230615/ShieldXL-M.kicad_pcb
+//   - encoder/key numbering follows install/boot/config.txt (the stock
+//     norns image), which numbers E2/E3 opposite to the schematic labels
+//
+// All numbers are BCM GPIO numbers. Not yet verified on hardware.
 //
 #ifndef _enginornium_config_h
 #define _enginornium_config_h
 
-// --- Audio: CS4270 ----------------------------------------------------------
+// --- Audio: CS4270 (U1) -----------------------------------------------------
+//
+// I2S: BCLK GPIO18, LRCK GPIO19, Pi DIN GPIO20 (codec SDOUT),
+//      Pi DOUT GPIO21 (codec SDIN). MCLK comes from the onboard crystal.
 
 #define AUDIO_SAMPLE_RATE	48000		// fixed by the 12.288 MHz crystal
 #define AUDIO_CHUNK_SIZE	256		// samples per DMA chunk; measure latency vs. IRQ load
 #define AUDIO_QUEUE_MS		20
 
-#define CS4270_I2C_DEVICE	1		// I2C1 on GPIO2/3
-#define CS4270_I2C_ADDRESS	0x48		// depends on AD0..AD2 straps
-// #define CS4270_RESET_PIN	17		// TODO: from schematic; undefined = no reset line
+#define CS4270_I2C_DEVICE	1		// I2C1: SDA GPIO2, SCL GPIO3
+#define CS4270_I2C_ADDRESS	0x48		// pins 11-13 tied to GND
+#define CS4270_RESET_PIN	17		// codec RST (net R-CODEC), active low
 
-// --- Display: SSD1322 OLED on SPI0 ------------------------------------------
+// --- Display: NHD-2.7-12864WDW3-M (SSD1322) on SPI0 -------------------------
+//
+// MOSI GPIO10, SCLK GPIO11, CS = CE0 (GPIO8). MISO and CE1 unused.
 
-// Define both to enable the OLED in the firmware.
-// #define OLED_DC_PIN		25		// TODO: from schematic
-// #define OLED_RESET_PIN	24		// TODO: from schematic
+#define OLED_DC_PIN		5		// net O_DC
+#define OLED_RESET_PIN		6		// net O_RESET
 #define OLED_CHIP_SELECT	0
 #define OLED_SPI_CLOCK		10000000
+#define OLED_ROTATION		180		// stock image uses dtparam=rotate=180
+
+// --- Controls ---------------------------------------------------------------
+
+#define ENC1_PIN_A		4
+#define ENC1_PIN_B		27
+#define ENC2_PIN_A		12
+#define ENC2_PIN_B		25
+#define ENC3_PIN_A		24
+#define ENC3_PIN_B		23
+
+#define KEY1_PIN		22
+#define KEY2_PIN		26
+#define KEY3_PIN		13
 
 // --- MIDI -------------------------------------------------------------------
+//
+// TRS In/Out on uart0 (PL011): TX GPIO14, RX GPIO15. MIDI Out Type A/B is a
+// hardware switch on the front edge of the PCB; MIDI In auto-senses.
 
-#define MIDI_UART_DEVICE	0		// uart0 on GPIO14/15 (pass explicitly for Pi 5)
+#define MIDI_UART_DEVICE	0		// pass explicitly (needed on Pi 5)
 #define MIDI_BAUD_RATE		31250
 
 #endif

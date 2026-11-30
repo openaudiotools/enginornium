@@ -91,6 +91,7 @@ boolean CKernel::Initialize (void)
 
 	if (bOK)
 	{
+		m_Display.SetRotation (OLED_ROTATION);
 		bOK = m_Display.Initialize ();
 	}
 #endif
