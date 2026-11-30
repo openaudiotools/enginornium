@@ -22,6 +22,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 //
 #include "kernel.h"
+#include <circle/synchronize.h>
 
 #ifndef CS4270_RESET_PIN
 	#define CS4270_RESET_PIN	CCS4270::NoResetPin
@@ -157,15 +158,19 @@ TShutdownMode CKernel::Run (void)
 
 	static u32 Buffer[AUDIO_CHUNK_SIZE];
 
-	for (unsigned nCount = 0; m_pSound->IsActive (); nCount++)
+	// Keep the main loop quiet: no HDMI updates after start-up, and sleep
+	// until the next DMA interrupt when no audio is waiting. Constant CPU
+	// and HDMI activity shows up as noise on the supply.
+	while (m_pSound->IsActive ())
 	{
 		int nBytes = m_pSound->Read (Buffer, sizeof Buffer);
-		if (nBytes > 0)
+		if (nBytes <= 0)
 		{
-			m_pSound->Write (Buffer, nBytes);
+			WaitForInterrupt ();
+			continue;
 		}
 
-		m_Screen.Rotor (0, nCount);
+		m_pSound->Write (Buffer, nBytes);
 	}
 
 	return ShutdownHalt;
