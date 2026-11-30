@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+#
+# Build Enginornium for one Raspberry Pi model.
+#
+#   scripts/build.sh 4          # Pi 4  -> out/kernel8-rpi4.img
+#   scripts/build.sh 3          # Pi 3  -> out/kernel8.img
+#   scripts/build.sh all        # both
+#   scripts/build.sh sdcard     # both + firmware files -> out/sdcard/
+#
+# Circle's Config.mk is per tree, so switching models rebuilds Circle.
+# Toolchain: aarch64-none-elf-* on PATH, or run scripts/get-toolchain.sh.
+#
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CIRCLE="$ROOT/extern/circle"
+OUT="$ROOT/out"
+JOBS="${JOBS:-$(nproc)}"
+PREFIX="aarch64-none-elf-"
+
+if [[ -d "$ROOT/toolchain/bin" ]]; then
+	export PATH="$ROOT/toolchain/bin:$PATH"
+fi
+
+if ! command -v "${PREFIX}g++" >/dev/null; then
+	echo "error: ${PREFIX}g++ not found; run scripts/get-toolchain.sh" >&2
+	exit 1
+fi
+
+if [[ ! -f "$CIRCLE/Rules.mk" ]]; then
+	git -C "$ROOT" submodule update --init --recursive
+fi
+
+build_model() {
+	local model="$1"
+	echo "=== Building for Raspberry Pi $model ==="
+
+	(cd "$CIRCLE" && ./configure -r "$model" -p "$PREFIX" --multicore -f >/dev/null)
+
+	(cd "$CIRCLE" && ./makeall clean >/dev/null && ./makeall -j"$JOBS")
+	for addon in fatfs SDCard; do
+		make -C "$CIRCLE/addon/$addon" clean >/dev/null
+		make -C "$CIRCLE/addon/$addon" -j"$JOBS"
+	done
+
+	for lib in circle-cs4270 circle-ssd1322; do
+		make -C "$ROOT/libs/$lib" CIRCLEHOME="$CIRCLE" clean >/dev/null
+		make -C "$ROOT/libs/$lib" CIRCLEHOME="$CIRCLE" -j"$JOBS"
+	done
+
+	make -C "$ROOT/firmware" clean >/dev/null
+	make -C "$ROOT/firmware" -j"$JOBS"
+
+	mkdir -p "$OUT"
+	cp "$ROOT"/firmware/kernel8*.img "$OUT/"
+}
+
+case "${1:-4}" in
+	3|4)
+		build_model "$1"
+		;;
+	all)
+		build_model 3
+		build_model 4
+		;;
+	sdcard)
+		build_model 3
+		build_model 4
+		make -C "$CIRCLE/boot" firmware armstub64
+		mkdir -p "$OUT/sdcard"
+		cp "$CIRCLE"/boot/{bootcode.bin,start.elf,fixup.dat,start4.elf,fixup4.dat} \
+		   "$CIRCLE"/boot/{bcm2711-rpi-4-b.dtb,armstub8-rpi4.bin,LICENCE.broadcom} \
+		   "$OUT/sdcard/"
+		cp "$CIRCLE/boot/config64.txt" "$OUT/sdcard/config.txt"
+		cp "$OUT"/kernel8*.img "$OUT/sdcard/"
+		echo "Copy the contents of out/sdcard/ to a FAT32 microSD card."
+		;;
+	*)
+		echo "usage: $0 [3|4|all|sdcard]" >&2
+		exit 1
+		;;
+esac

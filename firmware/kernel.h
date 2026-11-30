@@ -1,0 +1,80 @@
+//
+// kernel.h
+//
+// Enginornium - bare-metal firmware for the Norns Shield XL
+// Copyright (C) 2026  Open Audio Tools contributors
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
+//
+#ifndef _enginornium_kernel_h
+#define _enginornium_kernel_h
+
+#include <circle/actled.h>
+#include <circle/koptions.h>
+#include <circle/devicenameservice.h>
+#include <circle/screen.h>
+#include <circle/exceptionhandler.h>
+#include <circle/interrupt.h>
+#include <circle/timer.h>
+#include <circle/logger.h>
+#include <circle/i2cmaster.h>
+#include <circle/sound/i2ssoundbasedevice.h>
+#include <circle/types.h>
+#include <cs4270/cs4270.h>
+#include "config.h"
+
+#if defined (OLED_DC_PIN) && defined (OLED_RESET_PIN)
+	#define USE_OLED
+	#include <circle/spimaster.h>
+	#include <ssd1322/ssd1322display.h>
+#endif
+
+enum TShutdownMode
+{
+	ShutdownNone,
+	ShutdownHalt,
+	ShutdownReboot
+};
+
+class CKernel
+{
+public:
+	CKernel (void);
+	~CKernel (void);
+
+	boolean Initialize (void);
+
+	TShutdownMode Run (void);
+
+private:
+	// do not change this order
+	CActLED			m_ActLED;
+	CKernelOptions		m_Options;
+	CDeviceNameService	m_DeviceNameService;
+	CScreenDevice		m_Screen;	// HDMI log during bring-up (uart0 is MIDI)
+	CExceptionHandler	m_ExceptionHandler;
+	CInterruptSystem	m_Interrupt;
+	CTimer			m_Timer;
+	CLogger			m_Logger;
+	CI2CMaster		m_I2CMaster;
+	CCS4270			m_Codec;
+#ifdef USE_OLED
+	CSPIMaster		m_SPIMaster;
+	CSSD1322Display		m_Display;
+#endif
+
+	CI2SSoundBaseDevice	*m_pSound;
+};
+
+#endif

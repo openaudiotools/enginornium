@@ -1,0 +1,10 @@
+[submodule "extern/circle"]
+	path = extern/circle
+	url = https://github.com/rsta2/circle.git
+	ignore = dirty
+[submodule "libs/circle-cs4270"]
+	path = libs/circle-cs4270
+	url = https://github.com/openaudiotools/circle-cs4270.git
+[submodule "libs/circle-ssd1322"]
+	path = libs/circle-ssd1322
+	url = https://github.com/openaudiotools/circle-ssd1322.git
