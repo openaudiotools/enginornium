@@ -67,6 +67,29 @@
 // 2 at once, so only cable 0 by default.
 #define USB_MIDI_CABLE_MASK	0x0001
 
+// --- MIDI routing -----------------------------------------------------------
+//
+// Ports: TRS, and USB cables 0..15 of the connected USB MIDI device. Each
+// source is parsed on its own and every complete message is sent to the
+// destinations of its routes, so messages from two sources never interleave
+// on one output. SysEx is passed on only if it is at most MIDI_SYSEX_MAX
+// bytes long (F0 and F7 included).
+
+#define MIDI_PORT_TRS		0
+#define MIDI_PORT_USB(cable)	(1 + (cable))
+#define MIDI_PORTS		17
+
+#define MIDI_SYSEX_MAX		1024
+
+// Routes as {source, destination} pairs. MIDI_ROUTES are on from boot (TRS
+// thru). MIDI_ROUTES_USB are switched on and off with K3, off at boot: an
+// external thru from a device's output back to its input makes them loop.
+
+#define MIDI_ROUTES		{ {MIDI_PORT_TRS, MIDI_PORT_TRS} }
+
+#define MIDI_ROUTES_USB		{ {MIDI_PORT_USB (0), MIDI_PORT_TRS}, \
+				  {MIDI_PORT_TRS, MIDI_PORT_USB (0)} }
+
 // --- Event log --------------------------------------------------------------
 //
 // Bring-up log, off by default: nothing is logged unless an output below is

@@ -9,8 +9,9 @@
 #
 # usage: scripts/midi-echo-test.sh [port]   (default hw:0,0,0; see amidi -l)
 #
-# The firmware passes bytes on unchanged, but the USB leg does not: USB MIDI
-# 1.0 carries complete messages, so running status comes back expanded and
+# The firmware routes whole messages (TRS -> TRS by default) and sends them
+# with running status. The USB leg changes the bytes too: USB MIDI 1.0
+# carries complete messages, so running status comes back expanded and
 # real-time bytes come back outside the message they interrupted. Patterns
 # list the bytes expected back where these differ from what is sent.
 # Clock (F8) and active sensing (FE) are left out: the CME H12MIDI Pro drops
