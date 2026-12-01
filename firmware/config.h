@@ -62,6 +62,11 @@
 #define MIDI_UART_DEVICE	0		// pass explicitly (needed on Pi 5)
 #define MIDI_BAUD_RATE		31250
 
+// USB MIDI host: cables (virtual ports) to accept, as a bit mask (bit n =
+// cable n). Some single-port USB-MIDI bridges send their one input on several
+// cables at once (seen: cables 0, 1 and 2), so only cable 0 by default.
+#define USB_MIDI_CABLE_MASK	0x0001
+
 // --- SD card log ------------------------------------------------------------
 //
 // Bring-up event log, off by default: nothing is written to the card unless

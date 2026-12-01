@@ -5,7 +5,9 @@
 // slave in TX+RX mode, line-in to line-out through the Pi), controls test
 // view, and step 4: TRS MIDI on uart0 with byte-for-byte thru and a monitor
 // view (thru confirmed on hardware with a Pi 3B+). K1 switches between the
-// MIDI and controls views. With SD_LOG_DRIVE defined (off by default),
+// MIDI and controls views. USB MIDI host (confirmed on a Pi 3B+): the first
+// class-compliant USB MIDI device is used. K2 sends a test burst to it; K3
+// switches on an echo of everything it sends (off by default). With SD_LOG_DRIVE defined (off by default),
 // Circle's log and UART errors go to a new file per boot under SD:/logs;
 // MIDI messages too if SD_LOG_MIDI is defined.
 //
@@ -28,6 +30,7 @@
 #include "kernel.h"
 #include <circle/synchronize.h>
 #include <circle/string.h>
+#include <circle/util.h>
 
 #ifndef CS4270_RESET_PIN
 	#define CS4270_RESET_PIN	CCS4270::NoResetPin
@@ -40,11 +43,13 @@ CKernel::CKernel (void)
 	m_Timer (&m_Interrupt),
 	m_Logger (m_Options.GetLogLevel (), &m_Timer),
 	m_EMMC (&m_Interrupt, &m_Timer, &m_ActLED),
+	m_USBHCI (&m_Interrupt, &m_Timer, TRUE),
 	m_GPIOManager (&m_Interrupt),
 	m_I2CMaster (CS4270_I2C_DEVICE, TRUE),
 	m_Codec (&m_I2CMaster, CS4270_I2C_ADDRESS, CS4270_RESET_PIN),
 	m_Controls (&m_GPIOManager),
 	m_MIDISerial (&m_Interrupt, FALSE, MIDI_UART_DEVICE),
+	m_USBMIDI (&m_USBHCI),
 #ifdef USE_OLED
 	m_SPIMaster (&m_Interrupt, OLED_SPI_CLOCK, 0, 0),
 	m_Display (&m_SPIMaster, OLED_DC_PIN, OLED_RESET_PIN, OLED_CHIP_SELECT, OLED_SPI_CLOCK),
@@ -52,14 +57,22 @@ CKernel::CKernel (void)
 	m_pSound (nullptr),
 	m_nEncoderValue {0, 0, 0},
 	m_View (ViewMIDI),
-	m_bKey1Down (FALSE),
+	m_bKeyDown {FALSE, FALSE, FALSE},
 	m_nMIDILogHead (0),
 	m_nMIDILogCount (0),
+	m_nMIDIScroll (0),
 	m_nMIDIBytes (0),
+	m_nUSBBytes (0),
+	m_nUSBIgnored (0),
 	m_nMIDIMessages (0),
 	m_nMIDIClocks (0),
 	m_nMIDIErrors (0),
-	m_bMIDIDirty (FALSE)
+	m_bMIDIDirty (FALSE),
+	m_bUSBEcho (FALSE),
+	m_nUSBEchoLength (0),
+	m_nUSBEchoCable (0),
+	m_nUSBSysExLength (0),
+	m_bUSBSysExOverflow (FALSE)
 {
 	m_ActLED.Blink (5);	// show we are alive
 }
@@ -108,6 +121,12 @@ boolean CKernel::Initialize (void)
 		}
 	}
 #endif
+
+	if (bOK)
+	{
+		// Plug and play: devices are found later by UpdatePlugAndPlay()
+		bOK = m_USBHCI.Initialize ();
+	}
 
 	if (bOK)
 	{
@@ -205,9 +224,23 @@ TShutdownMode CKernel::Run (void)
 	// Keep the main loop quiet: no HDMI updates after start-up, and sleep
 	// until the next interrupt when nothing is waiting. Constant CPU and
 	// HDMI activity shows up as noise on the supply.
+	unsigned nLastPlugAndPlay = m_Timer.GetTicks ();
+
 	while (m_pSound->IsActive ())
 	{
 		boolean bBusy = ServiceMIDI ();
+		bBusy |= ServiceUSBMIDI ();
+
+		// USB plug and play every 50 ms; enumerating a new device blocks
+		// for a while, so audio may drop out once when one is plugged in
+		if (m_Timer.GetTicks () - nLastPlugAndPlay >= MSEC2HZ (50))
+		{
+			nLastPlugAndPlay = m_Timer.GetTicks ();
+			if (m_USBMIDI.Update ())
+			{
+				m_bMIDIDirty = TRUE;
+			}
+		}
 
 		int nBytes = m_pSound->Read (Buffer, sizeof Buffer);
 		if (nBytes > 0)
@@ -220,23 +253,56 @@ TShutdownMode CKernel::Run (void)
 			for (unsigned i = 0; i < CControls::Encoders; i++)
 			{
 				int nDelta = m_Controls.TakeDelta (i);
-				if (nDelta != 0)
+				if (nDelta == 0)
 				{
-					m_nEncoderValue[i] += nDelta;
-#ifdef USE_OLED
-					bDirty |= m_View == ViewControls;
-#endif
+					continue;
 				}
+
+				if (i == 0 && m_View == ViewMIDI)
+				{
+					// E1 scrolls the MIDI history: counter-clockwise
+					// goes back, clockwise towards the newest
+					int nMax = m_nMIDILogCount > MIDIViewLines
+						   ? (int) (m_nMIDILogCount - MIDIViewLines) : 0;
+					int nScroll = (int) m_nMIDIScroll - nDelta;
+					m_nMIDIScroll = nScroll < 0 ? 0 : nScroll > nMax ? nMax : nScroll;
+#ifdef USE_OLED
+					bDirty = TRUE;
+#endif
+					continue;
+				}
+
+				m_nEncoderValue[i] += nDelta;
+#ifdef USE_OLED
+				bDirty |= m_View == ViewControls;
+#endif
 			}
 
 			if (m_Controls.Update ())
 			{
-				boolean bKey1Down = m_Controls.IsKeyDown (0);
-				if (bKey1Down && !m_bKey1Down)
+				boolean bPressed[CControls::Keys];
+				for (unsigned i = 0; i < CControls::Keys; i++)
+				{
+					boolean bDown = m_Controls.IsKeyDown (i);
+					bPressed[i] = bDown && !m_bKeyDown[i];
+					m_bKeyDown[i] = bDown;
+				}
+
+				if (bPressed[0])
 				{
 					m_View = m_View == ViewMIDI ? ViewControls : ViewMIDI;
 				}
-				m_bKey1Down = bKey1Down;
+
+				if (bPressed[1])
+				{
+					SendUSBTestBurst ();
+				}
+
+				if (bPressed[2])
+				{
+					m_bUSBEcho = !m_bUSBEcho;
+					m_bMIDIDirty = TRUE;
+				}
 #ifdef USE_OLED
 				bDirty = TRUE;
 #endif
@@ -271,7 +337,8 @@ TShutdownMode CKernel::Run (void)
 			// right now cannot be left waiting until the next audio
 			// interrupt. WFI still wakes on the masked, pending IRQ.
 			EnterCritical (IRQ_LEVEL);
-			if (m_MIDISerial.AvailableForRead () == 0)
+			if (   m_MIDISerial.AvailableForRead () == 0
+			    && !m_USBMIDI.HasData ())
 			{
 				WaitForInterrupt ();
 			}
@@ -373,7 +440,7 @@ boolean CKernel::ServiceMIDI (void)
 			TMIDIMessage Message;
 			if (m_MIDIParser.Parse (Buffer[i], &Message))
 			{
-				LogMIDI (Message);
+				LogMIDI (Message, 'T');
 			}
 		}
 	}
@@ -381,7 +448,131 @@ boolean CKernel::ServiceMIDI (void)
 	return bReceived;
 }
 
-void CKernel::LogMIDI (const TMIDIMessage &rMessage)
+boolean CKernel::ServiceUSBMIDI (void)
+{
+	boolean bReceived = FALSE;
+
+	CUSBMIDIPort::TPacket Packet;
+	while (m_USBMIDI.Read (&Packet))
+	{
+		bReceived = TRUE;
+		m_bMIDIDirty = TRUE;
+
+		if (!(USB_MIDI_CABLE_MASK & (1U << Packet.ucCable)))
+		{
+			m_nUSBIgnored++;
+			continue;
+		}
+
+		m_nUSBBytes += Packet.nLength;
+
+		for (unsigned i = 0; i < Packet.nLength; i++)
+		{
+			u8 ucByte = Packet.Data[i];
+
+			// Keep SysEx bytes for the echo (the parser only counts them)
+			if (ucByte == 0xF0)
+			{
+				m_nUSBSysExLength = 0;
+				m_bUSBSysExOverflow = FALSE;
+			}
+			if (ucByte < 0xF8 && (ucByte == 0xF0 || m_nUSBSysExLength > 0))
+			{
+				if (m_nUSBSysExLength < USBSysExMax)
+				{
+					m_USBSysEx[m_nUSBSysExLength++] = ucByte;
+				}
+				else
+				{
+					m_bUSBSysExOverflow = TRUE;
+				}
+			}
+
+			TMIDIMessage Message;
+			if (!m_USBParser.Parse (ucByte, &Message))
+			{
+				continue;
+			}
+
+			// USB messages are tagged with their cable number (0..F)
+			LogMIDI (Message, "0123456789ABCDEF"[Packet.ucCable & 0x0F]);
+
+			if (!m_bUSBEcho)
+			{
+				m_nUSBSysExLength = 0;
+				continue;
+			}
+
+			if (Message.ucStatus == 0xF0)
+			{
+				if (!Message.bSysExAborted && !m_bUSBSysExOverflow)
+				{
+					EchoUSB (Packet.ucCable, m_USBSysEx, m_nUSBSysExLength);
+				}
+
+				m_nUSBSysExLength = 0;
+			}
+			else
+			{
+				u8 Bytes[3] = {Message.ucStatus, Message.ucData[0], Message.ucData[1]};
+				EchoUSB (Packet.ucCable, Bytes, Message.nLength);
+			}
+		}
+	}
+
+	FlushUSBEcho ();
+
+	return bReceived;
+}
+
+void CKernel::EchoUSB (unsigned nCable, const u8 *pData, unsigned nLength)
+{
+	if (   m_nUSBEchoLength + nLength > USBEchoSize
+	    || (m_nUSBEchoLength > 0 && nCable != m_nUSBEchoCable))
+	{
+		FlushUSBEcho ();
+	}
+
+	memcpy (&m_USBEcho[m_nUSBEchoLength], pData, nLength);
+	m_nUSBEchoLength += nLength;
+	m_nUSBEchoCable = nCable;
+}
+
+void CKernel::FlushUSBEcho (void)
+{
+	if (m_nUSBEchoLength > 0)
+	{
+		// One blocking USB transfer (about 1 ms) for all collected messages
+		m_USBMIDI.Send (m_nUSBEchoCable, m_USBEcho, m_nUSBEchoLength);
+		m_nUSBEchoLength = 0;
+	}
+}
+
+void CKernel::SendUSBTestBurst (void)
+{
+	// Complete messages, no running status, no clock (the H12MIDI Pro
+	// drops F8 and FE): 26 messages, 76 bytes
+	static const u8 Burst[] =
+	{
+		0x90, 0x3C, 0x7F,  0x80, 0x3C, 0x00,		// note on/off
+		0xB0, 0x07, 0x64,  0xC0, 0x05,			// CC, program
+		0xE0, 0x00, 0x40,  0xE0, 0x7F, 0x7F,		// pitch bend
+		0xFA, 0xFC,					// start, stop
+		0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7,		// SysEx
+		0xB0, 0x0A, 0x0A,				// data byte 0A
+		0x90, 0x40, 0x40,  0x91, 0x40, 0x40,  0x92, 0x40, 0x40,  0x93, 0x40, 0x40,
+		0x94, 0x40, 0x40,  0x95, 0x40, 0x40,  0x96, 0x40, 0x40,  0x97, 0x40, 0x40,
+		0x98, 0x40, 0x40,  0x99, 0x40, 0x40,  0x9A, 0x40, 0x40,  0x9B, 0x40, 0x40,
+		0x9C, 0x40, 0x40,  0x9D, 0x40, 0x40,  0x9E, 0x40, 0x40,  0x9F, 0x40, 0x40
+	};
+
+	if (!m_USBMIDI.Send (0, Burst, sizeof Burst))
+	{
+		LOGWARN ("USB test burst not sent");
+	}
+}
+
+void CKernel::LogMIDI (const TMIDIMessage &rMessage, char chSource)
 {
 	m_nMIDIMessages++;
 
@@ -389,7 +580,14 @@ void CKernel::LogMIDI (const TMIDIMessage &rMessage)
 	// Every message, clock and active sensing included
 	CString Text;
 	FormatMIDIMessage (rMessage, &Text);
-	m_SDLog.Write ("in  %s", (const char *) Text);
+	if (chSource == 'T')
+	{
+		m_SDLog.Write ("trs %s", (const char *) Text);
+	}
+	else
+	{
+		m_SDLog.Write ("usb%c %s", chSource, (const char *) Text);
+	}
 #endif
 
 	switch (rMessage.ucStatus)
@@ -402,11 +600,22 @@ void CKernel::LogMIDI (const TMIDIMessage &rMessage)
 		return;
 	}
 
-	m_MIDILog[m_nMIDILogHead] = rMessage;
+	m_MIDILog[m_nMIDILogHead].Message = rMessage;
+	m_MIDILog[m_nMIDILogHead].chSource = chSource;
 	m_nMIDILogHead = (m_nMIDILogHead + 1) % MIDILogSize;
 	if (m_nMIDILogCount < MIDILogSize)
 	{
 		m_nMIDILogCount++;
+	}
+
+	// Scrolled back: keep the same messages in view while new ones arrive
+	if (m_nMIDIScroll > 0)
+	{
+		unsigned nMax = m_nMIDILogCount > MIDIViewLines ? m_nMIDILogCount - MIDIViewLines : 0;
+		if (m_nMIDIScroll < nMax)
+		{
+			m_nMIDIScroll++;
+		}
 	}
 }
 
@@ -426,28 +635,55 @@ void CKernel::Draw (void)
 void CKernel::DrawMIDI (void)
 {
 	// Layout (21 x 8 characters): counters on two lines, then the last
-	// messages, newest at the bottom
-	const unsigned nLine = m_Canvas.GetLineHeight () + 1;
+	// messages, newest at the bottom, each with its source (T = TRS, or the
+	// USB cable number 0..F). The font is 7 px high in an 8 px cell, so
+	// 8 px per line fits 2 counter lines, a separator and 6 message lines.
+	const unsigned nLine = m_Canvas.GetLineHeight ();
+	const unsigned nLogY = 2 * nLine + 1;
 
 	m_Canvas.Clear ();
 
 	CString Text;
-	Text.Format ("MIDI rx%6u err%u", m_nMIDIBytes, m_nMIDIErrors);
+	Text.Format ("rx T%5u U%5u e%u", m_nMIDIBytes, m_nUSBBytes, m_nMIDIErrors);
 	m_Canvas.DrawText (0, 0, Text);
 
-	Text.Format ("msg%6u clk%6u", m_nMIDIMessages, m_nMIDIClocks);
+	Text.Format ("msg%5u clk%5u %s", m_nMIDIMessages, m_nMIDIClocks,
+		     !m_USBMIDI.IsConnected () ? "---" : m_bUSBEcho ? "ech" : "usb");
 	m_Canvas.DrawText (0, nLine, Text, 8);
 
 	m_Canvas.FillRect (0, 2 * nLine - 1, CCanvas::Width, 1, 3);
 
-	for (unsigned i = 0; i < m_nMIDILogCount; i++)
+	// The window ends m_nMIDIScroll lines before the newest message
+	unsigned nLines = m_nMIDILogCount < MIDIViewLines ? m_nMIDILogCount : MIDIViewLines;
+	unsigned nNewest = (m_nMIDILogHead + MIDILogSize - 1 - m_nMIDIScroll) % MIDILogSize;
+
+	for (unsigned i = 0; i < nLines; i++)
 	{
-		unsigned nIndex = (m_nMIDILogHead + MIDILogSize - m_nMIDILogCount + i) % MIDILogSize;
-		const TMIDIMessage &rMessage = m_MIDILog[nIndex];
+		unsigned nIndex = (nNewest + MIDILogSize - (nLines - 1 - i)) % MIDILogSize;
+		const TMIDILogEntry &rEntry = m_MIDILog[nIndex];
 
-		FormatMIDIMessage (rMessage, &Text);
+		CString Message;
+		FormatMIDIMessage (rEntry.Message, &Message);
+		Text.Format ("%c %s", rEntry.chSource, (const char *) Message);
 
-		m_Canvas.DrawText (0, 2 * nLine + 1 + i * nLine, Text);
+		m_Canvas.DrawText (0, nLogY + i * nLine, Text);
+	}
+
+	// Scrollbar in the 2 px right of the text (21 x 6 = 126 px), only
+	// while scrolled back
+	if (m_nMIDIScroll > 0)
+	{
+		const unsigned nTrackH = MIDIViewLines * nLine - 1;
+		unsigned nThumbH = nTrackH * MIDIViewLines / m_nMIDILogCount;
+		if (nThumbH < 3)
+		{
+			nThumbH = 3;
+		}
+		unsigned nRange = m_nMIDILogCount - MIDIViewLines;
+		unsigned nThumbY = (nTrackH - nThumbH) * (nRange - m_nMIDIScroll) / nRange;
+
+		m_Canvas.FillRect (127, nLogY, 1, nTrackH, 3);
+		m_Canvas.FillRect (126, nLogY + nThumbY, 2, nThumbH, CCanvas::White);
 	}
 
 	m_Display.StartWriteFrame (m_Canvas.GetFrame ());
