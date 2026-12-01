@@ -46,7 +46,7 @@ CKernel::CKernel (void)
 	m_Controls (&m_GPIOManager),
 	m_MIDISerial (&m_Interrupt, FALSE, MIDI_UART_DEVICE),
 #ifdef USE_OLED
-	m_SPIMaster (OLED_SPI_CLOCK, 0, 0, 0),
+	m_SPIMaster (&m_Interrupt, OLED_SPI_CLOCK, 0, 0),
 	m_Display (&m_SPIMaster, OLED_DC_PIN, OLED_RESET_PIN, OLED_CHIP_SELECT, OLED_SPI_CLOCK),
 #endif
 	m_pSound (nullptr),
@@ -250,9 +250,11 @@ TShutdownMode CKernel::Run (void)
 			m_bMIDIDirty = FALSE;
 		}
 
-		// Redraw at most every 20 ms; a frame is 8 KB over SPI (~6.5 ms,
-		// polled, so MIDI bytes wait in the UART buffer meanwhile)
-		if (bDirty && m_Timer.GetTicks () - nLastDraw >= MSEC2HZ (20))
+		// Redraw at most every 20 ms. A frame is 8 KB over SPI (~6.5 ms),
+		// sent by DMA, so the loop keeps servicing MIDI meanwhile.
+		if (   bDirty
+		    && !m_Display.IsBusy ()
+		    && m_Timer.GetTicks () - nLastDraw >= MSEC2HZ (20))
 		{
 			Draw ();
 			bDirty = FALSE;
@@ -448,7 +450,7 @@ void CKernel::DrawMIDI (void)
 		m_Canvas.DrawText (0, 2 * nLine + 1 + i * nLine, Text);
 	}
 
-	m_Display.WriteFrame (m_Canvas.GetFrame ());
+	m_Display.StartWriteFrame (m_Canvas.GetFrame ());
 }
 
 void CKernel::DrawControls (void)
@@ -499,6 +501,6 @@ void CKernel::DrawControls (void)
 		m_Canvas.DrawText (x + 12, y + 6, Label, bDown ? CCanvas::Black : CCanvas::White);
 	}
 
-	m_Display.WriteFrame (m_Canvas.GetFrame ());
+	m_Display.StartWriteFrame (m_Canvas.GetFrame ());
 }
 #endif

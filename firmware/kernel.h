@@ -42,7 +42,7 @@
 
 #if defined (OLED_DC_PIN) && defined (OLED_RESET_PIN)
 	#define USE_OLED
-	#include <circle/spimaster.h>
+	#include <circle/spimasterdma.h>
 	#include <ssd1322/ssd1322display.h>
 	#include "canvas.h"
 #endif
@@ -112,7 +112,7 @@ private:
 	CMIDIParser		m_MIDIParser;
 	CSDLog			m_SDLog;
 #ifdef USE_OLED
-	CSPIMaster		m_SPIMaster;
+	CSPIMasterDMA		m_SPIMaster;	// frames by DMA, commands polled
 	CSSD1322Display		m_Display;
 	CCanvas			m_Canvas;
 #endif
