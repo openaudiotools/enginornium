@@ -64,10 +64,15 @@
 
 // --- SD card log ------------------------------------------------------------
 //
-// Bring-up event log (MIDI messages, UART errors, Circle's log): a new file
-// per boot in SD_LOG_DIRECTORY. Comment out SD_LOG_DRIVE to disable.
+// Bring-up event log (Circle's log, UART errors): a new file per boot in
+// SD_LOG_DIRECTORY. Comment out SD_LOG_DRIVE to disable.
+//
+// SD_LOG_MIDI also logs every received MIDI message, clock included. Off by
+// default: at 24 clocks per quarter note the log fills fast, and every flush
+// blocks the core 0 loop for a few milliseconds.
 
 #define SD_LOG_DRIVE		"SD:"
 #define SD_LOG_DIRECTORY	"SD:/logs"
+//#define SD_LOG_MIDI
 
 #endif

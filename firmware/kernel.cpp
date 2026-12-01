@@ -5,8 +5,8 @@
 // slave in TX+RX mode, line-in to line-out through the Pi), controls test
 // view, and step 4: TRS MIDI on uart0 with byte-for-byte thru and a monitor
 // view (thru confirmed on hardware with a Pi 3B+). K1 switches between the
-// MIDI and controls views. MIDI messages, UART errors and Circle's log go to
-// a new file per boot under SD:/logs.
+// MIDI and controls views. Circle's log and UART errors go to a new file per
+// boot under SD:/logs; MIDI messages too if SD_LOG_MIDI is defined.
 //
 // Enginornium - bare-metal firmware for the Norns Shield XL
 // Copyright (C) 2026  Open Audio Tools contributors
@@ -382,10 +382,12 @@ void CKernel::LogMIDI (const TMIDIMessage &rMessage)
 {
 	m_nMIDIMessages++;
 
-	// The SD log gets every message, clock and active sensing included
+#ifdef SD_LOG_MIDI
+	// Every message, clock and active sensing included
 	CString Text;
 	FormatMIDIMessage (rMessage, &Text);
 	m_SDLog.Write ("in  %s", (const char *) Text);
+#endif
 
 	switch (rMessage.ucStatus)
 	{
