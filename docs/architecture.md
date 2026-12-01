@@ -1,6 +1,6 @@
 # Architecture
 
-The source of record for design decisions is the project journal: `wj:openaudiotools.enginornium#1` ("Define Enginornium bare-metal Norns Shield XL architecture"). This file is a working summary for contributors.
+The source of record for design decisions is the [project journal](https://app.workjournal.pro/public/eef3496cfe8f), entry `wj:openaudiotools.enginornium#1` ("Define Enginornium bare-metal shieldXL architecture"). This file is a working summary for contributors.
 
 ## Target hardware
 
