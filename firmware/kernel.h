@@ -33,12 +33,14 @@
 #include <circle/serial.h>
 #include <circle/sound/i2ssoundbasedevice.h>
 #include <SDCard/emmc.h>
+#include <circle/usb/usbhcidevice.h>
 #include <circle/types.h>
 #include <cs4270/cs4270.h>
 #include "config.h"
 #include "controls.h"
 #include "midiparser.h"
 #include "sdlog.h"
+#include "usbmidiport.h"
 
 #if defined (OLED_DC_PIN) && defined (OLED_RESET_PIN)
 	#define USE_OLED
@@ -76,7 +78,13 @@ public:
 private:
 	/// \return TRUE if anything was received
 	boolean ServiceMIDI (void);
-	void LogMIDI (const TMIDIMessage &rMessage);
+	boolean ServiceUSBMIDI (void);
+	void EchoUSB (unsigned nCable, const u8 *pData, unsigned nLength);
+	void FlushUSBEcho (void);
+	void SendUSBTestBurst (void);
+
+	/// \param chSource 'T' (TRS), or the USB cable number as a hex digit
+	void LogMIDI (const TMIDIMessage &rMessage, char chSource);
 
 #ifdef USE_OLED
 	void Draw (void);
@@ -91,7 +99,17 @@ private:
 		ViewControls
 	};
 
-	static const unsigned MIDILogSize = 6;	// lines on the MIDI view
+	static const unsigned MIDILogSize = 64;		// history, scrolled with E1
+	static const unsigned MIDIViewLines = 6;	// message lines on the MIDI view
+
+	struct TMIDILogEntry
+	{
+		TMIDIMessage Message;
+		char chSource;		// 'T' (TRS), or the USB cable number '0'..'F'
+	};
+
+	static const unsigned USBSysExMax = 256;	// longer SysEx is not echoed
+	static const unsigned USBEchoSize = 512;
 
 private:
 	// do not change this order
@@ -104,6 +122,7 @@ private:
 	CTimer			m_Timer;
 	CLogger			m_Logger;
 	CEMMCDevice		m_EMMC;
+	CUSBHCIDevice		m_USBHCI;	// plug and play
 	CGPIOManager		m_GPIOManager;
 	CI2CMaster		m_I2CMaster;
 	CCS4270			m_Codec;
@@ -111,6 +130,8 @@ private:
 	CMIDISerialDevice	m_MIDISerial;	// TRS MIDI on uart0
 	CMIDIParser		m_MIDIParser;
 	CSDLog			m_SDLog;
+	CUSBMIDIPort		m_USBMIDI;
+	CMIDIParser		m_USBParser;	// one stream; cable numbers are not kept apart
 #ifdef USE_OLED
 	CSPIMasterDMA		m_SPIMaster;	// frames by DMA, commands polled
 	CSSD1322Display		m_Display;
@@ -122,18 +143,34 @@ private:
 	int m_nEncoderValue[CControls::Encoders];
 
 	TView m_View;
-	boolean m_bKey1Down;		// K1 switches views on press
+	boolean m_bKeyDown[CControls::Keys];	// last state, to act on presses:
+						// K1 view, K2 USB test burst, K3 USB echo
 
 	// MIDI monitor: last messages (newest at m_nMIDILogHead - 1) and counters.
 	// Clock (F8) and active sensing (FE) are only counted, not logged.
-	TMIDIMessage m_MIDILog[MIDILogSize];
+	TMIDILogEntry m_MIDILog[MIDILogSize];
 	unsigned m_nMIDILogHead;
 	unsigned m_nMIDILogCount;
-	unsigned m_nMIDIBytes;
+	unsigned m_nMIDIScroll;		// lines scrolled back from the newest (0 = newest)
+	unsigned m_nMIDIBytes;		// TRS
+	unsigned m_nUSBBytes;		// accepted cables only
+	unsigned m_nUSBIgnored;		// packets on cables outside USB_MIDI_CABLE_MASK
 	unsigned m_nMIDIMessages;
 	unsigned m_nMIDIClocks;
 	unsigned m_nMIDIErrors;		// UART overrun, framing, break, parity
 	boolean m_bMIDIDirty;
+
+	// USB bring-up: with the echo on (K3, off by default), every message
+	// received over USB is echoed back over USB, collected per loop pass and
+	// sent in one transfer. Off by default, because an external MIDI thru
+	// back into the device makes the echo loop forever.
+	boolean m_bUSBEcho;
+	u8 m_USBEcho[USBEchoSize];
+	unsigned m_nUSBEchoLength;
+	unsigned m_nUSBEchoCable;
+	u8 m_USBSysEx[USBSysExMax];
+	unsigned m_nUSBSysExLength;	// 0 if no SysEx is being collected
+	boolean m_bUSBSysExOverflow;
 };
 
 #endif
