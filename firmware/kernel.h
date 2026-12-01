@@ -39,8 +39,15 @@
 #include "config.h"
 #include "controls.h"
 #include "midiparser.h"
+#include "eventlog.h"
 #include "sdlog.h"
 #include "usbmidiport.h"
+
+#ifdef NET_LOG_SERVER
+	#include <circle/sched/scheduler.h>
+	#include <circle/net/netsubsystem.h>
+	#include "netlog.h"
+#endif
 
 #if defined (OLED_DC_PIN) && defined (OLED_RESET_PIN)
 	#define USE_OLED
@@ -85,6 +92,7 @@ private:
 
 	/// \param chSource 'T' (TRS), or the USB cable number as a hex digit
 	void LogMIDI (const TMIDIMessage &rMessage, char chSource);
+	void AddToHistory (const TMIDIMessage &rMessage, char chSource);
 
 #ifdef USE_OLED
 	void Draw (void);
@@ -105,7 +113,9 @@ private:
 	struct TMIDILogEntry
 	{
 		TMIDIMessage Message;
-		char chSource;		// 'T' (TRS), or the USB cable number '0'..'F'
+		char chSource;		// 'T' (TRS), the USB cable number '0'..'F', or
+					// '>' for a K2 send (nLength = bytes, ucStatus = 1
+					// if it failed)
 	};
 
 	static const unsigned USBSysExMax = 256;	// longer SysEx is not echoed
@@ -122,14 +132,24 @@ private:
 	CTimer			m_Timer;
 	CLogger			m_Logger;
 	CEMMCDevice		m_EMMC;
+#ifdef NET_LOG_SERVER
+	CScheduler		m_Scheduler;	// Circle's network stack runs as tasks
+#endif
 	CUSBHCIDevice		m_USBHCI;	// plug and play
+#ifdef NET_LOG_SERVER
+	CNetSubSystem		m_Net;		// DHCP; on the Pi 3B+ Ethernet is on USB
+#endif
 	CGPIOManager		m_GPIOManager;
 	CI2CMaster		m_I2CMaster;
 	CCS4270			m_Codec;
 	CControls		m_Controls;
 	CMIDISerialDevice	m_MIDISerial;	// TRS MIDI on uart0
 	CMIDIParser		m_MIDIParser;
+	CEventLog		m_EventLog;
 	CSDLog			m_SDLog;
+#ifdef NET_LOG_SERVER
+	CNetLog			m_NetLog;
+#endif
 	CUSBMIDIPort		m_USBMIDI;
 	CMIDIParser		m_USBParser;	// one stream; cable numbers are not kept apart
 #ifdef USE_OLED

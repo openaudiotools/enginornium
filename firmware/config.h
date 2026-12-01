@@ -63,22 +63,30 @@
 #define MIDI_BAUD_RATE		31250
 
 // USB MIDI host: cables (virtual ports) to accept, as a bit mask (bit n =
-// cable n). Some single-port USB-MIDI bridges send their one input on several
-// cables at once (seen: cables 0, 1 and 2), so only cable 0 by default.
+// cable n). A CME U6MIDI Pro sent its one connected input on cables 0, 1 and
+// 2 at once, so only cable 0 by default.
 #define USB_MIDI_CABLE_MASK	0x0001
 
-// --- SD card log ------------------------------------------------------------
+// --- Event log --------------------------------------------------------------
 //
-// Bring-up event log, off by default: nothing is written to the card unless
-// SD_LOG_DRIVE is defined. Then each boot writes a new file in
-// SD_LOG_DIRECTORY with Circle's log and UART errors. Every flush blocks the
-// core 0 loop for a few milliseconds.
-//
-// SD_LOG_MIDI (needs SD_LOG_DRIVE) also logs every received MIDI message,
-// clock included; at 24 clocks per quarter note the log fills fast.
+// Bring-up log, off by default: nothing is logged unless an output below is
+// enabled. It holds Circle's log messages and UART errors, timestamped in
+// seconds since boot. LOG_MIDI adds every received MIDI message, clock
+// included (24 per quarter note, so a lot of lines).
+
+//#define LOG_MIDI
+
+// SD card output: a new file per boot in SD_LOG_DIRECTORY. Every flush
+// blocks the core 0 loop for a few milliseconds.
 
 //#define SD_LOG_DRIVE		"SD:"
 #define SD_LOG_DIRECTORY	"SD:/logs"
-//#define SD_LOG_MIDI
+
+// Network output: UDP datagrams to a PC on the LAN; receive them with
+// scripts/netlog.py. The Pi gets its own address by DHCP. On the Pi 3B+ the
+// Ethernet chip sits on the USB bus, which USB MIDI shares.
+
+//#define NET_LOG_SERVER	{192, 168, 1, 100}	// the PC's IPv4 address
+#define NET_LOG_PORT		5140
 
 #endif

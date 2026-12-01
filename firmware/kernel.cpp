@@ -7,9 +7,9 @@
 // view (thru confirmed on hardware with a Pi 3B+). K1 switches between the
 // MIDI and controls views. USB MIDI host (confirmed on a Pi 3B+): the first
 // class-compliant USB MIDI device is used. K2 sends a test burst to it; K3
-// switches on an echo of everything it sends (off by default). With SD_LOG_DRIVE defined (off by default),
-// Circle's log and UART errors go to a new file per boot under SD:/logs;
-// MIDI messages too if SD_LOG_MIDI is defined.
+// switches on an echo of everything it sends (off by default). The event log
+// (off by default) goes to the SD card (SD_LOG_DRIVE) and/or over UDP to a
+// PC (NET_LOG_SERVER); see config.h.
 //
 // Enginornium - bare-metal firmware for the Norns Shield XL
 // Copyright (C) 2026  Open Audio Tools contributors
@@ -44,11 +44,17 @@ CKernel::CKernel (void)
 	m_Logger (m_Options.GetLogLevel (), &m_Timer),
 	m_EMMC (&m_Interrupt, &m_Timer, &m_ActLED),
 	m_USBHCI (&m_Interrupt, &m_Timer, TRUE),
+#ifdef NET_LOG_SERVER
+	m_Net (0, 0, 0, 0, "enginornium"),
+#endif
 	m_GPIOManager (&m_Interrupt),
 	m_I2CMaster (CS4270_I2C_DEVICE, TRUE),
 	m_Codec (&m_I2CMaster, CS4270_I2C_ADDRESS, CS4270_RESET_PIN),
 	m_Controls (&m_GPIOManager),
 	m_MIDISerial (&m_Interrupt, FALSE, MIDI_UART_DEVICE),
+#ifdef NET_LOG_SERVER
+	m_NetLog (&m_Net),
+#endif
 	m_USBMIDI (&m_USBHCI),
 #ifdef USE_OLED
 	m_SPIMaster (&m_Interrupt, OLED_SPI_CLOCK, 0, 0),
@@ -128,6 +134,15 @@ boolean CKernel::Initialize (void)
 		bOK = m_USBHCI.Initialize ();
 	}
 
+#ifdef NET_LOG_SERVER
+	if (bOK)
+	{
+		// Do not wait for the link or DHCP: the Ethernet chip of the 3B+
+		// only appears with USB plug and play, and boot must not stall
+		bOK = m_Net.Initialize (FALSE);
+	}
+#endif
+
 	if (bOK)
 	{
 		bOK = m_MIDISerial.Initialize (MIDI_BAUD_RATE);
@@ -177,11 +192,17 @@ TShutdownMode CKernel::Run (void)
 #ifdef SD_LOG_DRIVE
 	// Opened before audio starts: mounting and finding a free file name
 	// take a while
-	if (m_SDLog.Initialize (SD_LOG_DRIVE, SD_LOG_DIRECTORY))
-	{
-		m_SDLog.Service ();	// copies the boot messages so far
-	}
+	m_SDLog.Initialize (SD_LOG_DRIVE, SD_LOG_DIRECTORY);
 #endif
+	m_EventLog.AddSink (&m_SDLog);
+
+#ifdef NET_LOG_SERVER
+	static const u8 NetLogServer[] = NET_LOG_SERVER;
+	m_NetLog.Initialize (NetLogServer, NET_LOG_PORT);
+	m_EventLog.AddSink (&m_NetLog);
+#endif
+
+	m_EventLog.Service ();		// copies the boot messages so far
 
 	// The codec must run its clocks before the Pi's I2S slave starts
 	if (!m_Codec.Initialize (CCS4270::ModeMaster, CCS4270::FormatI2S))
@@ -328,8 +349,14 @@ TShutdownMode CKernel::Run (void)
 		}
 #endif
 
-		// At most one SD write every 2 s (or per 4 KB of log)
-		m_SDLog.Service ();
+		// SD: at most one write every 2 s (or per 4 KB); network: sent
+		// as soon as DHCP is bound
+		m_EventLog.Service ();
+
+#ifdef NET_LOG_SERVER
+		// Let the network tasks run (DHCP, ARP, receiving frames)
+		m_Scheduler.Yield ();
+#endif
 
 		if (!bBusy)
 		{
@@ -422,7 +449,7 @@ boolean CKernel::ServiceMIDI (void)
 			// -SERIAL_ERROR_*; the bytes around it may be damaged
 			static const char *Errors[] = {"?", "break", "overrun", "framing", "parity"};
 			unsigned nError = -nResult;
-			m_SDLog.Write ("uart error %s", Errors[nError < 5 ? nError : 0]);
+			m_EventLog.Write ("uart error %s", Errors[nError < 5 ? nError : 0]);
 
 			m_nMIDIErrors++;
 			m_MIDIParser.Reset ();
@@ -566,27 +593,37 @@ void CKernel::SendUSBTestBurst (void)
 		0x9C, 0x40, 0x40,  0x9D, 0x40, 0x40,  0x9E, 0x40, 0x40,  0x9F, 0x40, 0x40
 	};
 
-	if (!m_USBMIDI.Send (0, Burst, sizeof Burst))
-	{
-		LOGWARN ("USB test burst not sent");
-	}
+	boolean bSent = m_USBMIDI.Send (0, Burst, sizeof Burst);
+
+	// Show it in the history, since nothing else on screen changes
+	TMIDIMessage Note;
+	Note.ucStatus = bSent ? 0 : 1;
+	Note.ucData[0] = 0;
+	Note.ucData[1] = 0;
+	Note.nLength = sizeof Burst;
+	Note.bSysExAborted = FALSE;
+	AddToHistory (Note, '>');
+	m_bMIDIDirty = TRUE;
+
+	m_EventLog.Write ("usb tx K2 test burst, %u bytes%s", (unsigned) sizeof Burst,
+			  bSent ? "" : ": FAILED");
 }
 
 void CKernel::LogMIDI (const TMIDIMessage &rMessage, char chSource)
 {
 	m_nMIDIMessages++;
 
-#ifdef SD_LOG_MIDI
+#ifdef LOG_MIDI
 	// Every message, clock and active sensing included
 	CString Text;
 	FormatMIDIMessage (rMessage, &Text);
 	if (chSource == 'T')
 	{
-		m_SDLog.Write ("trs %s", (const char *) Text);
+		m_EventLog.Write ("trs %s", (const char *) Text);
 	}
 	else
 	{
-		m_SDLog.Write ("usb%c %s", chSource, (const char *) Text);
+		m_EventLog.Write ("usb%c %s", chSource, (const char *) Text);
 	}
 #endif
 
@@ -600,6 +637,11 @@ void CKernel::LogMIDI (const TMIDIMessage &rMessage, char chSource)
 		return;
 	}
 
+	AddToHistory (rMessage, chSource);
+}
+
+void CKernel::AddToHistory (const TMIDIMessage &rMessage, char chSource)
+{
 	m_MIDILog[m_nMIDILogHead].Message = rMessage;
 	m_MIDILog[m_nMIDILogHead].chSource = chSource;
 	m_nMIDILogHead = (m_nMIDILogHead + 1) % MIDILogSize;
@@ -662,9 +704,17 @@ void CKernel::DrawMIDI (void)
 		unsigned nIndex = (nNewest + MIDILogSize - (nLines - 1 - i)) % MIDILogSize;
 		const TMIDILogEntry &rEntry = m_MIDILog[nIndex];
 
-		CString Message;
-		FormatMIDIMessage (rEntry.Message, &Message);
-		Text.Format ("%c %s", rEntry.chSource, (const char *) Message);
+		if (rEntry.chSource == '>')
+		{
+			Text.Format ("> K2 burst %uB %s", rEntry.Message.nLength,
+				     rEntry.Message.ucStatus ? "FAILED" : "sent");
+		}
+		else
+		{
+			CString Message;
+			FormatMIDIMessage (rEntry.Message, &Message);
+			Text.Format ("%c %s", rEntry.chSource, (const char *) Message);
+		}
 
 		m_Canvas.DrawText (0, nLogY + i * nLine, Text);
 	}

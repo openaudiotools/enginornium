@@ -8,7 +8,8 @@
 CIRCLEHOME ?= ../extern/circle
 LIBSHOME   ?= ../libs
 
-OBJS	= main.o kernel.o controls.o canvas.o midiparser.o sdlog.o usbmidiport.o
+OBJS	= main.o kernel.o controls.o canvas.o midiparser.o eventlog.o sdlog.o netlog.o \
+	  usbmidiport.o
 
 INCLUDE	+= -I $(LIBSHOME)/circle-cs4270/include \
 	   -I $(LIBSHOME)/circle-ssd1322/include
@@ -21,6 +22,8 @@ LIBS	= $(LIBSHOME)/circle-cs4270/libcs4270.a \
 	  $(CIRCLEHOME)/lib/input/libinput.a \
 	  $(CIRCLEHOME)/lib/fs/libfs.a \
 	  $(CIRCLEHOME)/lib/sound/libsound.a \
+	  $(CIRCLEHOME)/lib/net/libnet.a \
+	  $(CIRCLEHOME)/lib/sched/libsched.a \
 	  $(CIRCLEHOME)/lib/libcircle.a
 
 include $(CIRCLEHOME)/Rules.mk
