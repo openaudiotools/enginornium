@@ -33,4 +33,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: enginornium-images
-          path: out/*.img
+          path: out/sdcard/*.img

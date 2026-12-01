@@ -2,10 +2,12 @@
 #
 # Build Enginornium for one Raspberry Pi model.
 #
-#   scripts/build.sh 3          # Pi 3B+ (primary) -> out/kernel8.img
-#   scripts/build.sh 4          # Pi 4             -> out/kernel8-rpi4.img
+#   scripts/build.sh 3          # Pi 3B+ (primary) -> out/sdcard/kernel8.img
+#   scripts/build.sh 4          # Pi 4             -> out/sdcard/kernel8-rpi4.img
 #   scripts/build.sh all        # both
-#   scripts/build.sh sdcard     # both + firmware files -> out/sdcard/
+#   scripts/build.sh sdcard     # both, plus boot files and config.txt
+#
+# Everything lands in out/sdcard/, so that one folder is what goes on the card.
 #
 # Circle's Config.mk is per tree, so switching models rebuilds Circle.
 # Toolchain: aarch64-none-elf-* on PATH, or run scripts/get-toolchain.sh.
@@ -14,7 +16,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CIRCLE="$ROOT/extern/circle"
-OUT="$ROOT/out"
+OUT="$ROOT/out/sdcard"
 JOBS="${JOBS:-$(nproc)}"
 PREFIX="aarch64-none-elf-"
 
@@ -57,6 +59,7 @@ build_model() {
 	make -C "$ROOT/firmware" -j"$JOBS"
 
 	mkdir -p "$OUT"
+	rm -f "$ROOT"/out/kernel8*.img		# left over from the old layout
 	cp "$ROOT"/firmware/kernel8*.img "$OUT/"
 }
 
@@ -79,14 +82,12 @@ case "$MODEL" in
 		# (fetched with curl, since that Makefile needs wget)
 		local_rev=$(sed -n 's/^FIRMWARE ?= *//p' "$CIRCLE/boot/Makefile")
 		base="https://github.com/raspberrypi/firmware/raw/$local_rev/boot"
-		mkdir -p "$OUT/sdcard"
 		for file in bootcode.bin start.elf fixup.dat start4.elf fixup4.dat \
 			    bcm2711-rpi-4-b.dtb LICENCE.broadcom; do
-			curl -fsSL -o "$OUT/sdcard/$file" "$base/$file"
+			curl -fsSL -o "$OUT/$file" "$base/$file"
 		done
-		cp "$CIRCLE/boot/armstub8-rpi4.bin" "$OUT/sdcard/"
-		cp "$CIRCLE/boot/config64.txt" "$OUT/sdcard/config.txt"
-		cp "$OUT"/kernel8*.img "$OUT/sdcard/"
+		cp "$CIRCLE/boot/armstub8-rpi4.bin" "$OUT/"
+		cp "$CIRCLE/boot/config64.txt" "$OUT/config.txt"
 		echo "Copy the contents of out/sdcard/ to a FAT32 microSD card."
 		;;
 	*)
