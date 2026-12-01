@@ -4,7 +4,7 @@ A bare-metal Circle (C++, AArch64) firmware for the shieldXL (Denki Oto kit, oky
 
 ## Build
 
-- `scripts/get-toolchain.sh` once, then `scripts/build.sh 3` for the 3B+ (or `4`, `all`, `sdcard`). Images land in `out/`.
+- `scripts/get-toolchain.sh` once, then `scripts/build.sh 3` for the 3B+ (or `4`, `all`, `sdcard`). Everything lands in `out/sdcard/` (images, plus boot files after `sdcard`).
 - Switching Pi models reconfigures Circle and rebuilds it from scratch (`extern/circle/Config.mk` is per tree).
 
 ## Rules

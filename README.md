@@ -25,13 +25,13 @@ The drivers live in their own repos so other Circle projects can use them withou
 git clone --recursive https://github.com/openaudiotools/enginornium.git
 cd enginornium
 scripts/get-toolchain.sh        # Arm GNU aarch64-none-elf 13.3 into ./toolchain (Linux x86_64)
-scripts/build.sh 3              # Pi 3B+ -> out/kernel8.img
-scripts/build.sh 4              # Pi 4   -> out/kernel8-rpi4.img
+scripts/build.sh 3              # Pi 3B+ -> out/sdcard/kernel8.img
+scripts/build.sh 4              # Pi 4   -> out/sdcard/kernel8-rpi4.img
 scripts/build.sh all            # both
-scripts/build.sh sdcard         # both, plus Raspberry Pi firmware files -> out/sdcard/
+scripts/build.sh sdcard         # both, plus Raspberry Pi boot files and config.txt
 ```
 
-Copy the contents of `out/sdcard/` to a FAT32 microSD card. During bring-up the log goes to **HDMI**, because `uart0` carries TRS MIDI.
+Everything ends up in `out/sdcard/`. After the first `sdcard` build, copy the whole folder to a FAT32 microSD card; after that, `3` or `4` only refreshes the kernel image you need to copy. During bring-up the log goes to **HDMI**, because `uart0` carries TRS MIDI.
 
 Circle keeps one build configuration per tree, so switching between Pi models rebuilds Circle. That takes about a minute.
 
