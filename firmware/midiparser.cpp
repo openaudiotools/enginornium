@@ -8,9 +8,17 @@
 #include "midiparser.h"
 
 CMIDIParser::CMIDIParser (void)
-:	m_nStrayBytes (0)
+:	m_pSysExBuffer (nullptr),
+	m_nSysExSize (0),
+	m_nStrayBytes (0)
 {
 	Reset ();
+}
+
+void CMIDIParser::SetSysExBuffer (u8 *pBuffer, unsigned nSize)
+{
+	m_pSysExBuffer = pBuffer;
+	m_nSysExSize = pBuffer != nullptr ? nSize : 0;
 }
 
 void CMIDIParser::Reset (void)
@@ -64,6 +72,7 @@ boolean CMIDIParser::Parse (u8 ucByte, TMIDIMessage *pMessage)
 	{
 		if (ucByte < 0x80)
 		{
+			StoreSysEx (ucByte);
 			m_nSysExLength++;
 
 			return FALSE;
@@ -73,8 +82,18 @@ boolean CMIDIParser::Parse (u8 ucByte, TMIDIMessage *pMessage)
 		m_bInSysEx = FALSE;
 
 		// Length includes F7, but not the status byte that aborted it
-		SetMessage (pMessage, 0xF0, m_nSysExLength + (ucByte == 0xF7 ? 1 : 0));
+		if (ucByte == 0xF7)
+		{
+			StoreSysEx (ucByte);
+			m_nSysExLength++;
+		}
+
+		SetMessage (pMessage, 0xF0, m_nSysExLength);
 		pMessage->bSysExAborted = ucByte != 0xF7;
+		if (m_pSysExBuffer != nullptr && m_nSysExLength <= m_nSysExSize)
+		{
+			pMessage->pSysEx = m_pSysExBuffer;
+		}
 
 		if (ucByte != 0xF7)
 		{
@@ -140,6 +159,8 @@ boolean CMIDIParser::HandleStatus (u8 ucByte, TMIDIMessage *pMessage)
 	if (nLength < 0)
 	{
 		m_bInSysEx = TRUE;
+		m_nSysExLength = 0;
+		StoreSysEx (ucByte);
 		m_nSysExLength = 1;
 
 		return FALSE;
@@ -171,4 +192,14 @@ void CMIDIParser::SetMessage (TMIDIMessage *pMessage, u8 ucStatus, unsigned nLen
 	pMessage->ucData[1] = 0;
 	pMessage->nLength = nLength;
 	pMessage->bSysExAborted = FALSE;
+	pMessage->pSysEx = nullptr;
+}
+
+void CMIDIParser::StoreSysEx (u8 ucByte)
+{
+	// m_nSysExLength is the number of bytes before this one
+	if (m_nSysExLength < m_nSysExSize)
+	{
+		m_pSysExBuffer[m_nSysExLength] = ucByte;
+	}
 }

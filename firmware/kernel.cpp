@@ -3,11 +3,13 @@
 //
 // Bring-up: audio loopback (CS4270 as I2S master, Circle's I2S device as
 // slave in TX+RX mode, line-in to line-out through the Pi), controls test
-// view, and step 4: TRS MIDI on uart0 with byte-for-byte thru and a monitor
-// view (thru confirmed on hardware with a Pi 3B+). K1 switches between the
+// view, and step 4: TRS MIDI on uart0 with a monitor view (confirmed on
+// hardware with a Pi 3B+). K1 switches between the
 // MIDI and controls views. USB MIDI host (confirmed on a Pi 3B+): the first
-// class-compliant USB MIDI device is used. K2 sends a test burst to it; K3
-// switches on an echo of everything it sends (off by default). The event log
+// class-compliant USB MIDI device is used, and K2 sends a test burst to it.
+// MIDI router (confirmed on a Pi 3B+): TRS and each USB cable are separate
+// ports, routed whole message by message as set in config.h; K3 switches the
+// USB routes on and off (off by default). The event log
 // (off by default) goes to the SD card (SD_LOG_DRIVE) and/or over UDP to a
 // PC (NET_LOG_SERVER); see config.h.
 //
@@ -56,6 +58,8 @@ CKernel::CKernel (void)
 	m_NetLog (&m_Net),
 #endif
 	m_USBMIDI (&m_USBHCI),
+	m_MIDIOutputs (&m_MIDISerial, &m_USBMIDI),
+	m_MIDIRouter (&m_MIDIOutputs),
 #ifdef USE_OLED
 	m_SPIMaster (&m_Interrupt, OLED_SPI_CLOCK, 0, 0),
 	m_Display (&m_SPIMaster, OLED_DC_PIN, OLED_RESET_PIN, OLED_CHIP_SELECT, OLED_SPI_CLOCK),
@@ -73,12 +77,12 @@ CKernel::CKernel (void)
 	m_nMIDIMessages (0),
 	m_nMIDIClocks (0),
 	m_nMIDIErrors (0),
+	m_nMIDIDropped (0),
 	m_bMIDIDirty (FALSE),
-	m_bUSBEcho (FALSE),
-	m_nUSBEchoLength (0),
-	m_nUSBEchoCable (0),
-	m_nUSBSysExLength (0),
-	m_bUSBSysExOverflow (FALSE)
+	m_bUSBRoutes (FALSE),
+	m_nLastSysExDropped (0),
+	m_nLastTRSDropped (0),
+	m_nLastUSBDropped (0)
 {
 	m_ActLED.Blink (5);	// show we are alive
 }
@@ -232,7 +236,9 @@ TShutdownMode CKernel::Run (void)
 	LOGNOTE ("Looping line-in to line-out at %u Hz, chunk %u",
 		 AUDIO_SAMPLE_RATE, AUDIO_CHUNK_SIZE);
 
-	LOGNOTE ("TRS MIDI on uart0 at %u baud, thru on", MIDI_BAUD_RATE);
+	LOGNOTE ("TRS MIDI on uart0 at %u baud", MIDI_BAUD_RATE);
+
+	ApplyRoutes ();
 
 #ifdef USE_OLED
 	Draw ();
@@ -251,6 +257,10 @@ TShutdownMode CKernel::Run (void)
 	{
 		boolean bBusy = ServiceMIDI ();
 		bBusy |= ServiceUSBMIDI ();
+
+		// USB messages routed in this pass go out in one transfer per cable
+		m_MIDIOutputs.Flush ();
+		CheckMIDIDrops ();
 
 		// USB plug and play every 50 ms; enumerating a new device blocks
 		// for a while, so audio may drop out once when one is plugged in
@@ -321,7 +331,8 @@ TShutdownMode CKernel::Run (void)
 
 				if (bPressed[2])
 				{
-					m_bUSBEcho = !m_bUSBEcho;
+					m_bUSBRoutes = !m_bUSBRoutes;
+					ApplyRoutes ();
 					m_bMIDIDirty = TRUE;
 				}
 #ifdef USE_OLED
@@ -452,20 +463,18 @@ boolean CKernel::ServiceMIDI (void)
 			m_EventLog.Write ("uart error %s", Errors[nError < 5 ? nError : 0]);
 
 			m_nMIDIErrors++;
-			m_MIDIParser.Reset ();
+			m_MIDIRouter.ResetSource (CMIDIRouter::PortTRS);
 
 			continue;
 		}
 
-		// Thru: pass every byte on unchanged, before parsing
-		m_MIDISerial.Write (Buffer, nResult);
-
 		m_nMIDIBytes += nResult;
 
+		// Each complete message is routed as soon as its last byte is in
 		for (int i = 0; i < nResult; i++)
 		{
 			TMIDIMessage Message;
-			if (m_MIDIParser.Parse (Buffer[i], &Message))
+			if (m_MIDIRouter.Process (CMIDIRouter::PortTRS, Buffer[i], &Message))
 			{
 				LogMIDI (Message, 'T');
 			}
@@ -493,86 +502,75 @@ boolean CKernel::ServiceUSBMIDI (void)
 
 		m_nUSBBytes += Packet.nLength;
 
+		// Each cable is its own source port with its own parser
+		unsigned nSource = CMIDIRouter::USBPort (Packet.ucCable);
 		for (unsigned i = 0; i < Packet.nLength; i++)
 		{
-			u8 ucByte = Packet.Data[i];
-
-			// Keep SysEx bytes for the echo (the parser only counts them)
-			if (ucByte == 0xF0)
-			{
-				m_nUSBSysExLength = 0;
-				m_bUSBSysExOverflow = FALSE;
-			}
-			if (ucByte < 0xF8 && (ucByte == 0xF0 || m_nUSBSysExLength > 0))
-			{
-				if (m_nUSBSysExLength < USBSysExMax)
-				{
-					m_USBSysEx[m_nUSBSysExLength++] = ucByte;
-				}
-				else
-				{
-					m_bUSBSysExOverflow = TRUE;
-				}
-			}
-
 			TMIDIMessage Message;
-			if (!m_USBParser.Parse (ucByte, &Message))
+			if (m_MIDIRouter.Process (nSource, Packet.Data[i], &Message))
 			{
-				continue;
-			}
-
-			// USB messages are tagged with their cable number (0..F)
-			LogMIDI (Message, "0123456789ABCDEF"[Packet.ucCable & 0x0F]);
-
-			if (!m_bUSBEcho)
-			{
-				m_nUSBSysExLength = 0;
-				continue;
-			}
-
-			if (Message.ucStatus == 0xF0)
-			{
-				if (!Message.bSysExAborted && !m_bUSBSysExOverflow)
-				{
-					EchoUSB (Packet.ucCable, m_USBSysEx, m_nUSBSysExLength);
-				}
-
-				m_nUSBSysExLength = 0;
-			}
-			else
-			{
-				u8 Bytes[3] = {Message.ucStatus, Message.ucData[0], Message.ucData[1]};
-				EchoUSB (Packet.ucCable, Bytes, Message.nLength);
+				// USB messages are tagged with their cable number (0..F)
+				LogMIDI (Message, "0123456789ABCDEF"[Packet.ucCable & 0x0F]);
 			}
 		}
 	}
 
-	FlushUSBEcho ();
-
 	return bReceived;
 }
 
-void CKernel::EchoUSB (unsigned nCable, const u8 *pData, unsigned nLength)
+void CKernel::ApplyRoutes (void)
 {
-	if (   m_nUSBEchoLength + nLength > USBEchoSize
-	    || (m_nUSBEchoLength > 0 && nCable != m_nUSBEchoCable))
+	struct TRoute
 	{
-		FlushUSBEcho ();
+		unsigned nSource;
+		unsigned nDestination;
+	};
+
+	static const TRoute Routes[] = MIDI_ROUTES;
+	static const TRoute USBRoutes[] = MIDI_ROUTES_USB;
+
+	m_MIDIRouter.ClearRoutes ();
+
+	for (const TRoute &rRoute : Routes)
+	{
+		m_MIDIRouter.AddRoute (rRoute.nSource, rRoute.nDestination);
 	}
 
-	memcpy (&m_USBEcho[m_nUSBEchoLength], pData, nLength);
-	m_nUSBEchoLength += nLength;
-	m_nUSBEchoCable = nCable;
+	if (m_bUSBRoutes)
+	{
+		for (const TRoute &rRoute : USBRoutes)
+		{
+			m_MIDIRouter.AddRoute (rRoute.nSource, rRoute.nDestination);
+		}
+	}
+
+	m_EventLog.Write ("midi usb routes %s", m_bUSBRoutes ? "on" : "off");
 }
 
-void CKernel::FlushUSBEcho (void)
+void CKernel::CheckMIDIDrops (void)
 {
-	if (m_nUSBEchoLength > 0)
+	unsigned nSysEx = m_MIDIRouter.GetSysExDropped ();
+	unsigned nTRS = m_MIDIOutputs.GetTRSDropped ();
+	unsigned nUSB = m_MIDIOutputs.GetUSBDropped ();
+
+	if (   nSysEx == m_nLastSysExDropped
+	    && nTRS == m_nLastTRSDropped
+	    && nUSB == m_nLastUSBDropped)
 	{
-		// One blocking USB transfer (about 1 ms) for all collected messages
-		m_USBMIDI.Send (m_nUSBEchoCable, m_USBEcho, m_nUSBEchoLength);
-		m_nUSBEchoLength = 0;
+		return;
 	}
+
+	m_EventLog.Write ("midi dropped: sysex %u, trs out %u, usb out %u",
+			  nSysEx - m_nLastSysExDropped, nTRS - m_nLastTRSDropped,
+			  nUSB - m_nLastUSBDropped);
+
+	m_nMIDIDropped += (nSysEx - m_nLastSysExDropped) + (nTRS - m_nLastTRSDropped)
+			  + (nUSB - m_nLastUSBDropped);
+	m_bMIDIDirty = TRUE;
+
+	m_nLastSysExDropped = nSysEx;
+	m_nLastTRSDropped = nTRS;
+	m_nLastUSBDropped = nUSB;
 }
 
 void CKernel::SendUSBTestBurst (void)
@@ -686,11 +684,13 @@ void CKernel::DrawMIDI (void)
 	m_Canvas.Clear ();
 
 	CString Text;
-	Text.Format ("rx T%5u U%5u e%u", m_nMIDIBytes, m_nUSBBytes, m_nMIDIErrors);
+	// Bytes received on TRS and USB, then UART errors plus dropped messages
+	Text.Format ("T:%5u U:%5u e:%u", m_nMIDIBytes, m_nUSBBytes,
+		     m_nMIDIErrors + m_nMIDIDropped);
 	m_Canvas.DrawText (0, 0, Text);
 
 	Text.Format ("msg%5u clk%5u %s", m_nMIDIMessages, m_nMIDIClocks,
-		     !m_USBMIDI.IsConnected () ? "---" : m_bUSBEcho ? "ech" : "usb");
+		     !m_USBMIDI.IsConnected () ? "---" : m_bUSBRoutes ? "rte" : "usb");
 	m_Canvas.DrawText (0, nLine, Text, 8);
 
 	m_Canvas.FillRect (0, 2 * nLine - 1, CCanvas::Width, 1, 3);

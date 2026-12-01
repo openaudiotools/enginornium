@@ -39,6 +39,8 @@
 #include "config.h"
 #include "controls.h"
 #include "midiparser.h"
+#include "midirouter.h"
+#include "midioutputs.h"
 #include "eventlog.h"
 #include "sdlog.h"
 #include "usbmidiport.h"
@@ -55,15 +57,6 @@
 	#include <ssd1322/ssd1322display.h>
 	#include "canvas.h"
 #endif
-
-/// \brief CSerialDevice with AvailableForRead() public, so the main loop can
-///	   check for MIDI with IRQs masked before it sleeps
-class CMIDISerialDevice : public CSerialDevice
-{
-public:
-	using CSerialDevice::CSerialDevice;
-	using CSerialDevice::AvailableForRead;
-};
 
 enum TShutdownMode
 {
@@ -86,9 +79,13 @@ private:
 	/// \return TRUE if anything was received
 	boolean ServiceMIDI (void);
 	boolean ServiceUSBMIDI (void);
-	void EchoUSB (unsigned nCable, const u8 *pData, unsigned nLength);
-	void FlushUSBEcho (void);
 	void SendUSBTestBurst (void);
+
+	/// \brief Set the router's routes from config.h (USB routes if m_bUSBRoutes)
+	void ApplyRoutes (void);
+
+	/// \brief Log dropped messages since the last call
+	void CheckMIDIDrops (void);
 
 	/// \param chSource 'T' (TRS), or the USB cable number as a hex digit
 	void LogMIDI (const TMIDIMessage &rMessage, char chSource);
@@ -118,9 +115,6 @@ private:
 					// if it failed)
 	};
 
-	static const unsigned USBSysExMax = 256;	// longer SysEx is not echoed
-	static const unsigned USBEchoSize = 512;
-
 private:
 	// do not change this order
 	CActLED			m_ActLED;
@@ -144,14 +138,14 @@ private:
 	CCS4270			m_Codec;
 	CControls		m_Controls;
 	CMIDISerialDevice	m_MIDISerial;	// TRS MIDI on uart0
-	CMIDIParser		m_MIDIParser;
 	CEventLog		m_EventLog;
 	CSDLog			m_SDLog;
 #ifdef NET_LOG_SERVER
 	CNetLog			m_NetLog;
 #endif
 	CUSBMIDIPort		m_USBMIDI;
-	CMIDIParser		m_USBParser;	// one stream; cable numbers are not kept apart
+	CMIDIOutputs		m_MIDIOutputs;	// TRS Out and USB cables
+	CMIDIRouter		m_MIDIRouter;	// one parser per source port
 #ifdef USE_OLED
 	CSPIMasterDMA		m_SPIMaster;	// frames by DMA, commands polled
 	CSSD1322Display		m_Display;
@@ -164,7 +158,7 @@ private:
 
 	TView m_View;
 	boolean m_bKeyDown[CControls::Keys];	// last state, to act on presses:
-						// K1 view, K2 USB test burst, K3 USB echo
+						// K1 view, K2 USB test burst, K3 USB routes
 
 	// MIDI monitor: last messages (newest at m_nMIDILogHead - 1) and counters.
 	// Clock (F8) and active sensing (FE) are only counted, not logged.
@@ -178,19 +172,17 @@ private:
 	unsigned m_nMIDIMessages;
 	unsigned m_nMIDIClocks;
 	unsigned m_nMIDIErrors;		// UART overrun, framing, break, parity
+	unsigned m_nMIDIDropped;	// not routed or not sent (SysEx, full outputs)
 	boolean m_bMIDIDirty;
 
-	// USB bring-up: with the echo on (K3, off by default), every message
-	// received over USB is echoed back over USB, collected per loop pass and
-	// sent in one transfer. Off by default, because an external MIDI thru
-	// back into the device makes the echo loop forever.
-	boolean m_bUSBEcho;
-	u8 m_USBEcho[USBEchoSize];
-	unsigned m_nUSBEchoLength;
-	unsigned m_nUSBEchoCable;
-	u8 m_USBSysEx[USBSysExMax];
-	unsigned m_nUSBSysExLength;	// 0 if no SysEx is being collected
-	boolean m_bUSBSysExOverflow;
+	// MIDI_ROUTES_USB (config.h) on or off, toggled with K3. Off by default,
+	// because an external MIDI thru back into a device makes them loop.
+	boolean m_bUSBRoutes;
+
+	// Drop counters at the last CheckMIDIDrops()
+	unsigned m_nLastSysExDropped;
+	unsigned m_nLastTRSDropped;
+	unsigned m_nLastUSBDropped;
 };
 
 #endif

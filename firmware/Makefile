@@ -8,7 +8,8 @@
 CIRCLEHOME ?= ../extern/circle
 LIBSHOME   ?= ../libs
 
-OBJS	= main.o kernel.o controls.o canvas.o midiparser.o eventlog.o sdlog.o netlog.o \
+OBJS	= main.o kernel.o controls.o canvas.o midiparser.o midirouter.o midioutputs.o \
+	  eventlog.o sdlog.o netlog.o \
 	  usbmidiport.o
 
 INCLUDE	+= -I $(LIBSHOME)/circle-cs4270/include \
