@@ -1,12 +1,18 @@
 # Enginornium
 
+[![Enginornium](https://img.shields.io/endpoint?url=https%3A%2F%2Fapi.workjournal.pro%2Fv1%2Fpublic%2Feef3496cfe8f%2Fbadge)](https://app.workjournal.pro/public/eef3496cfe8f)
+
 Enginornium is a bare-metal alternative firmware for the **shieldXL** ([okyeron/shieldXL](https://github.com/okyeron/shieldXL), sold as a kit by [Denki Oto](https://denki-oto.com/products/shieldxl-diy-norns-synthesizer-kit)), built on [Circle](https://github.com/rsta2/circle) (C++, AArch64). It aims for instant boot, deterministic MIDI timing and a self-contained DAWless hub: MIDI router, multi-track recorder/sequencer and a simple built-in synth.
 
 - **Primary target:** Raspberry Pi 3B+ (`kernel8.img`), the Pi on our shieldXL.
 - **Secondary:** Raspberry Pi 4 (`kernel8-rpi4.img`). One SD card works for both.
 - **Later:** Raspberry Pi 5. This is an open question, because slave-clocked I2S input on the Pi 5 is unconfirmed.
 
-> **Status: early bring-up.** The firmware is currently the *audio spike*. It initialises the CS4270 codec and loops line-in to line-out through the Pi. Nothing has been tested on hardware yet.
+> **Status: early bring-up.** On a Pi 3B+, confirmed on hardware: line-in to line-out audio loopback through the CS4270, the OLED and controls, TRS MIDI, USB MIDI host, and a MIDI router that merges TRS and USB messages. Nothing has been tested on the Pi 4 yet.
+
+## Development journal
+
+Design decisions, hardware test results and dead ends are recorded in the public [Enginornium development journal](https://app.workjournal.pro/public/eef3496cfe8f). Entry #1 is the design record; [`docs/architecture.md`](docs/architecture.md) summarises it.
 
 ## Repositories
 
