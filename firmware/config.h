@@ -11,7 +11,7 @@
 //   - encoder/key numbering follows install/boot/config.txt (the stock
 //     norns image), which numbers E2/E3 opposite to the schematic labels
 //
-// All numbers are BCM GPIO numbers. Not yet verified on hardware.
+// All numbers are BCM GPIO numbers. All confirmed on hardware (Pi 3B+).
 //
 #ifndef _enginornium_config_h
 #define _enginornium_config_h
@@ -61,5 +61,19 @@
 
 #define MIDI_UART_DEVICE	0		// pass explicitly (needed on Pi 5)
 #define MIDI_BAUD_RATE		31250
+
+// --- SD card log ------------------------------------------------------------
+//
+// Bring-up event log, off by default: nothing is written to the card unless
+// SD_LOG_DRIVE is defined. Then each boot writes a new file in
+// SD_LOG_DIRECTORY with Circle's log and UART errors. Every flush blocks the
+// core 0 loop for a few milliseconds.
+//
+// SD_LOG_MIDI (needs SD_LOG_DRIVE) also logs every received MIDI message,
+// clock included; at 24 clocks per quarter note the log fills fast.
+
+//#define SD_LOG_DRIVE		"SD:"
+#define SD_LOG_DIRECTORY	"SD:/logs"
+//#define SD_LOG_MIDI
 
 #endif

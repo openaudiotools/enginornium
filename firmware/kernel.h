@@ -30,11 +30,15 @@
 #include <circle/logger.h>
 #include <circle/i2cmaster.h>
 #include <circle/gpiomanager.h>
+#include <circle/serial.h>
 #include <circle/sound/i2ssoundbasedevice.h>
+#include <SDCard/emmc.h>
 #include <circle/types.h>
 #include <cs4270/cs4270.h>
 #include "config.h"
 #include "controls.h"
+#include "midiparser.h"
+#include "sdlog.h"
 
 #if defined (OLED_DC_PIN) && defined (OLED_RESET_PIN)
 	#define USE_OLED
@@ -42,6 +46,15 @@
 	#include <ssd1322/ssd1322display.h>
 	#include "canvas.h"
 #endif
+
+/// \brief CSerialDevice with AvailableForRead() public, so the main loop can
+///	   check for MIDI with IRQs masked before it sleeps
+class CMIDISerialDevice : public CSerialDevice
+{
+public:
+	using CSerialDevice::CSerialDevice;
+	using CSerialDevice::AvailableForRead;
+};
 
 enum TShutdownMode
 {
@@ -61,9 +74,24 @@ public:
 	TShutdownMode Run (void);
 
 private:
+	/// \return TRUE if anything was received
+	boolean ServiceMIDI (void);
+	void LogMIDI (const TMIDIMessage &rMessage);
+
 #ifdef USE_OLED
+	void Draw (void);
+	void DrawMIDI (void);
 	void DrawControls (void);
 #endif
+
+private:
+	enum TView
+	{
+		ViewMIDI,
+		ViewControls
+	};
+
+	static const unsigned MIDILogSize = 6;	// lines on the MIDI view
 
 private:
 	// do not change this order
@@ -75,10 +103,14 @@ private:
 	CInterruptSystem	m_Interrupt;
 	CTimer			m_Timer;
 	CLogger			m_Logger;
+	CEMMCDevice		m_EMMC;
 	CGPIOManager		m_GPIOManager;
 	CI2CMaster		m_I2CMaster;
 	CCS4270			m_Codec;
 	CControls		m_Controls;
+	CMIDISerialDevice	m_MIDISerial;	// TRS MIDI on uart0
+	CMIDIParser		m_MIDIParser;
+	CSDLog			m_SDLog;
 #ifdef USE_OLED
 	CSPIMaster		m_SPIMaster;
 	CSSD1322Display		m_Display;
@@ -88,6 +120,20 @@ private:
 	CI2SSoundBaseDevice	*m_pSound;
 
 	int m_nEncoderValue[CControls::Encoders];
+
+	TView m_View;
+	boolean m_bKey1Down;		// K1 switches views on press
+
+	// MIDI monitor: last messages (newest at m_nMIDILogHead - 1) and counters.
+	// Clock (F8) and active sensing (FE) are only counted, not logged.
+	TMIDIMessage m_MIDILog[MIDILogSize];
+	unsigned m_nMIDILogHead;
+	unsigned m_nMIDILogCount;
+	unsigned m_nMIDIBytes;
+	unsigned m_nMIDIMessages;
+	unsigned m_nMIDIClocks;
+	unsigned m_nMIDIErrors;		// UART overrun, framing, break, parity
+	boolean m_bMIDIDirty;
 };
 
 #endif

@@ -56,9 +56,15 @@ The constraints that follow from this split:
 ## Bring-up plan
 
 1. [x] **Board ID and pin map.** Denki Oto shieldXL; pin map from the KiCad sources is in `firmware/config.h`.
-2. [ ] **Audio spike (Pi 3B+).** Run CS4270 init, an I2S slave in TXRX mode and a line-in → line-out loopback, then a Float32 test tone. Measure latency at several chunk sizes. *This is the current firmware.*
+2. [ ] **Audio spike (Pi 3B+).** Run CS4270 init, an I2S slave in TXRX mode and a line-in → line-out loopback, then a Float32 test tone. Measure latency at several chunk sizes. The loopback works on hardware.
 3. [ ] **UI spike.** Run the SSD1322 driver, encoders and keys, and show the log on screen.
 4. [ ] **MIDI I/O.** Bring up `uart0` TRS MIDI and USB MIDI host on core 0, with the multi-core queues. Then repeat steps 2–4 on a Pi 4.
+   - *Confirmed on hardware (2026-12-01, Pi 3B+):* TRS MIDI on `uart0` at 31250 baud with byte-for-byte thru (TRS In → TRS Out) and a monitor view on the OLED (counters plus the last six messages; K1 switches to the controls view). `CMIDIParser` handles running status, real-time bytes inside messages, and SysEx.
+   - Loop test from a PC: `scripts/midi-echo-test.sh <port>` sends patterns through a USB MIDI interface into TRS In and checks what comes back from TRS Out. From WSL, attach the interface with `usbipd attach --wsl`; your user needs to be in the `audio` group. With a CME H12MIDI Pro on its TRS jack 6 (USB port 6, `hw:0,0,5`), all 8 patterns pass. The USB leg expands running status and moves real-time bytes out of the message they interrupted. Clock (F8) reaches the shield: the monitor counted all 6 sent, with no UART errors. The H12 drops clock and active sensing (FE) on the way back to the PC.
+   - Host log: `scripts/midi-log.py <port> [file]` writes one timestamped line per message that comes back from TRS Out.
+   - SD log (*confirmed on hardware, 2026-12-02*): off by default, so nothing is written to the card. With `SD_LOG_DRIVE` defined in `firmware/config.h`, each boot writes a new `SD:/logs/NNNN.log` with UART errors and Circle's log messages, timestamped in seconds since boot. `SD_LOG_MIDI` also logs every received MIDI message (clock and active sensing included). Lines are buffered in RAM and written at most every 2 s or per 4 KB, from the core 0 loop. A write blocks that loop for a few ms, or longer if the card stalls, which delays thru and can cause audio dropouts. That's acceptable for bring-up; SD writes must move off the MIDI and audio path later. Timestamps are when the loop processed a message, so they show the OLED redraw gaps (about 6.7 ms). Circle's log messages are stamped when they are copied into the log, so the boot messages all share one time.
+   - *Unverified:* Pi 4, and USB MIDI host.
+   - Thru latency: a byte normally goes out within the UART's receive timeout (about 1 ms). It can wait up to about 6.5 ms while an OLED frame is pushed over polled SPI; nothing is lost, because the RX interrupt keeps filling the buffer.
 5. [ ] **Recorder and sequencer.** Clock, recording, playback, routing and power-safe persistence.
 6. [ ] **Synth engine.** Polyphonic voices on core 2, sized for the 3B+.
 7. [ ] **Later, each with its own feasibility check:** Pi 5, Pi 4 USB-C MIDI gadget mode, Pi 4 USB audio, MIDI-CI Property Exchange.
