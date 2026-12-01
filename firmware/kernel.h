@@ -29,15 +29,18 @@
 #include <circle/timer.h>
 #include <circle/logger.h>
 #include <circle/i2cmaster.h>
+#include <circle/gpiomanager.h>
 #include <circle/sound/i2ssoundbasedevice.h>
 #include <circle/types.h>
 #include <cs4270/cs4270.h>
 #include "config.h"
+#include "controls.h"
 
 #if defined (OLED_DC_PIN) && defined (OLED_RESET_PIN)
 	#define USE_OLED
 	#include <circle/spimaster.h>
 	#include <ssd1322/ssd1322display.h>
+	#include "canvas.h"
 #endif
 
 enum TShutdownMode
@@ -58,6 +61,11 @@ public:
 	TShutdownMode Run (void);
 
 private:
+#ifdef USE_OLED
+	void DrawControls (void);
+#endif
+
+private:
 	// do not change this order
 	CActLED			m_ActLED;
 	CKernelOptions		m_Options;
@@ -67,14 +75,19 @@ private:
 	CInterruptSystem	m_Interrupt;
 	CTimer			m_Timer;
 	CLogger			m_Logger;
+	CGPIOManager		m_GPIOManager;
 	CI2CMaster		m_I2CMaster;
 	CCS4270			m_Codec;
+	CControls		m_Controls;
 #ifdef USE_OLED
 	CSPIMaster		m_SPIMaster;
 	CSSD1322Display		m_Display;
+	CCanvas			m_Canvas;
 #endif
 
 	CI2SSoundBaseDevice	*m_pSound;
+
+	int m_nEncoderValue[CControls::Encoders];
 };
 
 #endif

@@ -48,6 +48,8 @@
 #define ENC3_PIN_A		24
 #define ENC3_PIN_B		23
 
+#define ENC_DIRECTION		1		// set to -1 if clockwise counts down
+
 #define KEY1_PIN		22
 #define KEY2_PIN		26
 #define KEY3_PIN		13
