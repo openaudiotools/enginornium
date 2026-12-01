@@ -37,9 +37,30 @@ scripts/build.sh all            # both
 scripts/build.sh sdcard         # both, plus Raspberry Pi boot files and config.txt
 ```
 
-Everything ends up in `out/sdcard/`. After the first `sdcard` build, copy the whole folder to a FAT32 microSD card; after that, `3` or `4` only refreshes the kernel image you need to copy. During bring-up the log goes to **HDMI**, because `uart0` carries TRS MIDI.
+Everything ends up in `out/sdcard/`. After the first `sdcard` build, copy the whole folder to a FAT32 microSD card; after that, `3` or `4` only refreshes the kernel image you need to copy.
+
+There is no serial console, because `uart0` carries TRS MIDI. The log goes to **HDMI** during boot. An event log to the SD card or over UDP to a PC can be switched on in `firmware/config.h`; both are off by default.
 
 Circle keeps one build configuration per tree, so switching between Pi models rebuilds Circle. That takes about a minute.
+
+## Using the bring-up firmware
+
+The current firmware is a bring-up build, not the finished instrument. It loops line-in to line-out, routes MIDI and shows what it receives.
+
+| Control | Action |
+| --- | --- |
+| K1 | Switch between the MIDI view and the controls view |
+| K2 | Send a test burst of MIDI messages to the USB MIDI device |
+| K3 | Switch the USB MIDI routes on or off (off at boot) |
+| E1 | Scroll the MIDI history (MIDI view) |
+
+MIDI routing is set in `firmware/config.h`. By default TRS In goes to TRS Out (thru). With K3 on (`rte` on screen), USB cable 0 of the first USB MIDI device also goes to TRS Out, and TRS In also goes to that cable. Messages from several sources are merged whole, never byte by byte. The MIDI view shows the bytes received on TRS (`T:`) and USB (`U:`), errors and dropped messages (`e:`), and the last messages with their source (`T`, or the USB cable number).
+
+Host-side test tools (Linux, `amidi` from alsa-utils):
+
+- `scripts/midi-echo-test.sh <port>`: sends test patterns into TRS In and checks what comes back from TRS Out.
+- `scripts/midi-log.py <port> [file]`: logs every message from a MIDI port with a timestamp.
+- `scripts/netlog.py`: receives the UDP event log.
 
 ## Layout
 
@@ -47,7 +68,7 @@ Circle keeps one build configuration per tree, so switching between Pi models re
 firmware/        kernel and app code; config.h holds the board pin map
 libs/            driver submodules (circle-cs4270, circle-ssd1322)
 extern/circle    Circle submodule
-scripts/         toolchain download and build
+scripts/         toolchain download, build, MIDI test tools
 docs/            architecture and bring-up plan
 ```
 
